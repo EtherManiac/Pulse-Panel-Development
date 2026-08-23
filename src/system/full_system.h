@@ -9,6 +9,7 @@ class FullSystem {
  public:
   void begin();
   void update();
+  void stop();
  private:
   LedPanel panel_;
   AudioPlayer audio_;

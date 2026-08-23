@@ -1,0 +1,94 @@
+PULSE PANEL REVIVAL GPIO PINOUT
+================================
+
+Controller: Arduino Uno R4 WiFi
+All grounds must be connected together.
+
+
+IMPLEMENTED ARDUINO CONNECTIONS
+-------------------------------
+
+D3   <- Adafruit Music Maker DREQ
+D4   -> Adafruit Music Maker CCS / SD card chip select
+D6   -> Adafruit Music Maker DCS / audio-data chip select
+D7   -> Adafruit Music Maker MCS / command chip select
+D9   -> Addressable LED panel data input
+D11  -> SPI MOSI / COPI (also on the proper ICSP header)
+D12  <- SPI MISO / CIPO (also on the proper ICSP header)
+D13  -> SPI clock (also on the proper ICSP header)
+
+The Music Maker RST connection is optional. The current software uses -1 for
+its reset pin and relies on the shield's power-on reset.
+
+
+IMPLEMENTED BUTTON LED OUTPUTS
+------------------------------
+
+D5   -> Event button LED
+D0   -> Previous button LED
+D8   -> Pause/play button LED
+D1   -> Next button LED
+D10  -> Mode button LED
+
+Each LED is active HIGH and requires its own series resistor:
+
+  Arduino GPIO -> 1 kOhm resistor -> LED anode (+)
+  LED cathode (-) -> GND
+
+D0 and D1 are being used as ordinary GPIO. USB serial monitoring still works,
+but the external hardware UART is unavailable while these LEDs use those pins.
+
+
+IMPLEMENTED BUTTON INPUTS
+-------------------------
+
+D2             <- Event button
+A3             <- Previous button (A3 used as digital GPIO)
+A4             <- Pause/play button (A4 used as digital GPIO)
+A5             <- Next button (A5 used as digital GPIO)
+VS1053 GPIO4   <- Mode button
+
+Arduino button wiring will use INPUT_PULLUP:
+
+  Arduino input -> button -> GND
+  Released = HIGH; pressed = LOW
+
+Music Maker Mode button wiring uses the shield's 100 kOhm pull-down:
+
+  Music Maker 3V -> button -> VS1053 GPIO4
+  Released = LOW; pressed = HIGH
+
+Never apply 5 V to a VS1053 GPIO. Its GPIO uses 3.3 V logic.
+
+
+PLANNED ANALOG INPUTS
+---------------------
+
+A0   <- Filtered audio feedback
+A1   <- Volume slider
+A2   <- Main 5 V supply monitor through a voltage divider
+
+Suggested main-rail monitor divider:
+
+  Main 5 V -> 10 kOhm -> A2 -> 10 kOhm -> GND
+                              |
+                            100 nF
+                              |
+                             GND
+
+The Music Maker speaker amplifier uses bridge-tied outputs. Neither speaker
+terminal is ground. Do not connect either speaker terminal directly to A0 or
+Arduino GND; the feedback circuit must provide safe differential isolation,
+attenuation, rectification, and input clamping, or use line-level audio.
+
+
+ELECTRICAL LIMITS AND NOTES
+---------------------------
+
+* Uno R4 RA4M1 GPIO uses 5 V logic.
+* Maximum recommended current is 8 mA per Arduino GPIO.
+* Keep every Arduino analog input between GND and 5 V.
+* The separate ESP32 control header is 3.3 V only and is not the SPI header.
+* Music Maker GPIO is 3.3 V only and suitable for low-priority signals.
+* D0/D1 hardware UART and A4/A5 I2C are consumed by this proposed mapping.
+* Serial commands: x or off stops an app; r restarts the Arduino.

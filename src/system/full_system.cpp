@@ -25,3 +25,10 @@ void FullSystem::update() {
   const VisualContext context{millis(), audioState_, controls_.state()};
   visuals_.update(panel_, context);
 }
+
+void FullSystem::stop() {
+  audio_.stop();
+  audioState_.trackPlaying = false;
+  panel_.clear();
+  panel_.show();
+}

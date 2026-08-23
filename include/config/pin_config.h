@@ -2,16 +2,21 @@
 #include <Arduino.h>
 
 namespace Pins {
-constexpr uint8_t ledData = 6;
-// VS1053 breakout connections recovered from Speaker_demo.ino.
-constexpr uint8_t mp3CommandSelect = 2;
-constexpr uint8_t mp3DataSelect = 3;
+constexpr uint8_t ledData = 9;
+// Standard Adafruit Music Maker Shield control signals.
+constexpr uint8_t mp3CommandSelect = 7;
+constexpr uint8_t mp3DataSelect = 6;
 constexpr uint8_t sdCardSelect = 4;
-constexpr uint8_t mp3DataRequest = 5;
-constexpr uint8_t mp3Reset = 8;
-// Reserved until the final control hardware and wiring are chosen.
-constexpr int8_t buttons[5] = {-1, -1, -1, -1, -1};
-constexpr int8_t volumeSlider = -1;
-constexpr int8_t powerSwitch = -1;
+constexpr uint8_t mp3DataRequest = 3;
+// RESET is carried by the 2x3 ICSP cable and does not need a GPIO assignment.
+constexpr int8_t mp3Reset = -1;
+// Event, Previous, Pause/Play, and Next use Arduino INPUT_PULLUP pins. Mode is
+// read through VS1053 GPIO4 and is configured by the button input module.
+constexpr uint8_t arduinoButtons[4] = {2, A3, A4, A5};
+constexpr uint8_t musicMakerModeButton = 4;
+// Event, Previous, Pause/Play, Next, and Mode indicator LEDs.
+constexpr uint8_t buttonLeds[5] = {5, 0, 8, 1, 10};
+constexpr int8_t volumeSlider = A1;
+constexpr int8_t powerSwitch = A2;
 constexpr int8_t audioAnalysisInput = A0;
 }  // namespace Pins
