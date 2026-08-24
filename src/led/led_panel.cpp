@@ -2,9 +2,12 @@
 #include "config/pin_config.h"
 
 void LedPanel::begin(uint8_t brightness) {
-  FastLED.addLeds<WS2812B, Pins::ledData, GRB>(pixels_, LedConfig::ledCount);
+  FastLED.addLeds<WS2812B, Pins::ledData, GRB>(outputPixels_, LedConfig::ledCount);
   FastLED.setBrightness(brightness);
+  fill_solid(pixels_, LedConfig::ledCount, CRGB::Black);
+  fill_solid(outputPixels_, LedConfig::ledCount, CRGB::Black);
   FastLED.clear(true);
+  barOverlayMask_ = 0;
   dirty_ = false;
 }
 void LedPanel::setBrightness(uint8_t brightness) { FastLED.setBrightness(brightness); }
@@ -13,6 +16,17 @@ void LedPanel::clear() {
   dirty_ = true;
 }
 void LedPanel::show() {
+  // Compose transient overlays into the hardware output buffer without
+  // overwriting the playlist's underlying frame.
+  for (uint16_t index = 0; index < LedConfig::ledCount; ++index) {
+    outputPixels_[index] = pixels_[index];
+  }
+  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+    if (!(barOverlayMask_ & (1U << bar))) continue;
+    for (uint16_t position = 0; position < LedConfig::ledsPerBar; ++position) {
+      outputPixels_[physicalIndex(bar, position)] = barOverlayColors_[bar];
+    }
+  }
   FastLED.show();
   dirty_ = false;
 }
@@ -49,6 +63,22 @@ void LedPanel::fillBar(uint8_t bar, const CRGB& color) {
   for (uint16_t position = 0; position < LedConfig::ledsPerBar; ++position) {
     setBarPixel(bar, position, color);
   }
+}
+void LedPanel::setBarOverlay(uint8_t bar, bool enabled, const CRGB& color) {
+  if (bar >= LedConfig::barCount) return;
+  const uint8_t bit = 1U << bar;
+  if (enabled) {
+    barOverlayMask_ |= bit;
+    barOverlayColors_[bar] = color;
+  } else {
+    barOverlayMask_ &= ~bit;
+  }
+  dirty_ = true;
+}
+void LedPanel::clearBarOverlays() {
+  if (barOverlayMask_ == 0) return;
+  barOverlayMask_ = 0;
+  dirty_ = true;
 }
 void LedPanel::setPixel(uint8_t x, uint16_t y, const CRGB& color) {
   setBarPixel(x, y, color);
