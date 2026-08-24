@@ -16,7 +16,9 @@ ButtonInputs buttons;
 ButtonLedBank buttonLeds;
 LedPanel panel;
 // Notes spawn at the far end and travel down toward logical position zero.
-TriggeredPulsePattern pulses(1200, 3, 200, true);
+// The head moves while held and leaves its tail at the spawn end. A slower
+// three-second crossing makes both movement and same-rate growth less abrupt.
+TriggeredPulsePattern pulses(3000, 3, 200, true, 100, true);
 SerialStopMonitor stopMonitor;
 AudioState audioState;
 ControlState controlState;
@@ -152,11 +154,13 @@ void loop() {
     if (!buttons.changed(button)) continue;
     const bool pressed = buttons.pressed(button);
     buttonLeds.set(correspondingLed(button), pressed);
+    const uint8_t bar = static_cast<uint8_t>(button);
     if (pressed) {
-      const uint8_t bar = static_cast<uint8_t>(button);
-      if (!pulses.trigger(bar, buttonColors[bar], nowMs)) {
+      if (!pulses.beginHold(bar, buttonColors[bar], nowMs)) {
         Serial.println(F("Pulse queue full; trigger ignored"));
       }
+    } else {
+      pulses.endHold(bar, nowMs);
     }
   }
 
