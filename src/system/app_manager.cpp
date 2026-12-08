@@ -36,7 +36,7 @@ AppManager::AppManager(AudioPlayer& audio, LedPanel& panel,
              true},
             {"Event Only", &eventOnly_, AudioConfig::eventOnlyModeCue, true},
             {"Guitar Hero", &guitarHero_, AudioConfig::guitarHeroModeCue,
-             true}} {}
+             false}} {}
 
 void AppManager::begin() {
   controls_.begin();
