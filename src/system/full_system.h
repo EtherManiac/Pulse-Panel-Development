@@ -13,6 +13,9 @@ class FullSystem {
   void update();
   void stop();
  private:
+  void updateVolumeFromSlider();
+
+  uint8_t lastSliderAttenuation_ = 0xFF;
   LedPanel panel_;
   AudioPlayer audio_;
   ButtonLedBank buttonLeds_;

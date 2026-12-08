@@ -6,6 +6,11 @@ namespace AudioConfig {
 // 40% of the signal amplitude produced by the previous value of 20 (-10 dB).
 constexpr uint8_t startupVolumeLeft = 36;
 constexpr uint8_t startupVolumeRight = 36;
+// The VS1053 volume setting is attenuation in 0.5 dB steps. The A1 slider
+// maps from quiet (-40 dB) at 0 V to maximum output at 5 V.
+constexpr uint16_t volumeSliderAdcMax = 1023;
+constexpr uint8_t volumeSliderMinAttenuation = 80;
+constexpr uint8_t volumeSliderMaxAttenuation = 0;
 // SD-card filename policy:
 //   0000-1000: user music/audio
 //   9000-9999: system cues, tests, and app startup audio
