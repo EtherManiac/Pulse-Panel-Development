@@ -24,9 +24,12 @@ class AppManager {
   static constexpr uint8_t appCount = 4;
 
   void updateButtonLeds();
-  void startTransition(uint32_t nowMs);
+  void startTransition(uint32_t nowMs, uint8_t targetIndex);
   void activatePending(uint32_t nowMs);
   void clearOutputs();
+  bool updateGuitarHeroExit(uint32_t nowMs);
+
+  static constexpr uint32_t guitarHeroExitHoldMs = 2000;
 
   AudioPlayer& audio_;
   LedPanel& panel_;
@@ -45,4 +48,7 @@ class AppManager {
   uint8_t activeIndex_ = 0;
   uint8_t pendingIndex_ = 0;
   bool transitionPlaying_ = false;
+  bool guitarHeroExitHolding_ = false;
+  bool guitarHeroExitTriggered_ = false;
+  uint32_t guitarHeroExitStartedMs_ = 0;
 };

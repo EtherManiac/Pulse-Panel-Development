@@ -38,8 +38,8 @@ class EventOnlyApp final : public App {
 };
 
 // App 4: Guitar Hero. This is the terminal mode in the app cycle, but it still
-// uses all five physical buttons as gameplay inputs. Power cycling returns to
-// App 1.
+// uses all five physical buttons as gameplay inputs. A sustained Mode + Event
+// hold returns to App 1.
 class GuitarHeroApp final : public App {
  public:
   void begin(AppContext& context) override;

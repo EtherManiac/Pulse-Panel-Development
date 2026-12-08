@@ -64,10 +64,14 @@ void AppManager::update(uint32_t nowMs) {
     return;
   }
 
+  if (activeIndex_ + 1 >= appCount && updateGuitarHeroExit(nowMs)) {
+    return;
+  }
+
   if (apps_[activeIndex_].modeEnabled &&
       buttons_.changed(ControlButton::Mode) &&
       buttons_.pressed(ControlButton::Mode)) {
-    startTransition(nowMs);
+    startTransition(nowMs, static_cast<uint8_t>(activeIndex_ + 1));
     return;
   }
 
@@ -88,11 +92,37 @@ void AppManager::updateButtonLeds() {
   }
 }
 
-void AppManager::startTransition(uint32_t nowMs) {
-  // The final app is terminal. It does not wrap back to App 1; the Mode
-  // button is handed to Guitar Hero as its fifth gameplay input instead.
-  if (activeIndex_ + 1 >= appCount) return;
-  pendingIndex_ = static_cast<uint8_t>(activeIndex_ + 1);
+bool AppManager::updateGuitarHeroExit(uint32_t nowMs) {
+  const bool comboPressed =
+      buttons_.pressed(ControlButton::Mode) &&
+      buttons_.pressed(ControlButton::Event);
+
+  if (!comboPressed) {
+    guitarHeroExitHolding_ = false;
+    guitarHeroExitTriggered_ = false;
+    return false;
+  }
+
+  if (!guitarHeroExitHolding_) {
+    guitarHeroExitHolding_ = true;
+    guitarHeroExitTriggered_ = false;
+    guitarHeroExitStartedMs_ = nowMs;
+    return false;
+  }
+
+  if (!guitarHeroExitTriggered_ &&
+      nowMs - guitarHeroExitStartedMs_ >= guitarHeroExitHoldMs) {
+    guitarHeroExitTriggered_ = true;
+    startTransition(nowMs, 0);
+    return true;
+  }
+
+  return guitarHeroExitTriggered_;
+}
+
+void AppManager::startTransition(uint32_t nowMs, uint8_t targetIndex) {
+  if (targetIndex >= appCount || targetIndex == activeIndex_) return;
+  pendingIndex_ = targetIndex;
   apps_[activeIndex_].app->stop(context_);
   audio_.stop();
   clearOutputs();
@@ -110,6 +140,8 @@ void AppManager::startTransition(uint32_t nowMs) {
 void AppManager::activatePending(uint32_t nowMs) {
   activeIndex_ = pendingIndex_;
   transitionPlaying_ = false;
+  guitarHeroExitHolding_ = false;
+  guitarHeroExitTriggered_ = false;
   context_.nowMs = nowMs;
   apps_[activeIndex_].app->begin(context_);
 }
