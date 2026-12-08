@@ -9,7 +9,7 @@ enum class ButtonLed : uint8_t {
   Mode,
 };
 
-// Five ordinary, active-high LEDs. Unlike the addressable panel, changes take
+// Five ordinary, active-low LEDs. Unlike the addressable panel, changes take
 // effect immediately, but the cached mask avoids unnecessary GPIO writes.
 class ButtonLedBank {
  public:

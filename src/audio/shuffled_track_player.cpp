@@ -13,8 +13,30 @@ bool ShuffledTrackPlayer::begin(AudioPlayer& player, uint16_t trackCount) {
 }
 
 void ShuffledTrackPlayer::update() {
-  if (player_ == nullptr || player_->isPlaying()) return;
+  if (player_ == nullptr || player_->isPlaying() || player_->isPaused()) return;
   startNextTrack();
+}
+
+void ShuffledTrackPlayer::next() { startNextTrack(); }
+
+void ShuffledTrackPlayer::previous() {
+  if (player_ == nullptr || trackCount_ == 0) return;
+
+  if (player_->playbackSeconds() >= AudioConfig::previousTrackWindowSeconds) {
+    restartCurrentTrack();
+    return;
+  }
+
+  // nextIndex_ points immediately after the current track. Move back two
+  // positions so startNextTrack() selects the previous entry and advances the
+  // cursor to the current entry again.
+  nextIndex_ =
+      static_cast<uint16_t>((nextIndex_ + trackCount_ - 2) % trackCount_);
+  startNextTrack();
+}
+
+void ShuffledTrackPlayer::togglePause() {
+  if (player_ != nullptr) player_->togglePause();
 }
 
 void ShuffledTrackPlayer::shuffleOrder() {
@@ -39,6 +61,15 @@ bool ShuffledTrackPlayer::startNextTrack() {
     if (player_->play(filename)) return true;
   }
   return false;
+}
+
+bool ShuffledTrackPlayer::restartCurrentTrack() {
+  if (player_ == nullptr || trackCount_ == 0) return false;
+
+  const uint16_t currentIndex =
+      nextIndex_ == 0 ? trackCount_ - 1 : nextIndex_ - 1;
+  nextIndex_ = currentIndex;
+  return startNextTrack();
 }
 
 void ShuffledTrackPlayer::formatFilename(char* output, size_t outputLength,

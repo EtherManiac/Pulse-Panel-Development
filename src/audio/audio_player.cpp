@@ -101,7 +101,7 @@ bool AudioPlayer::begin(bool initializeStorage) {
 
 bool AudioPlayer::play(const char* filename) {
   if (!initialized_) return false;
-  if (player_.playingMusic) player_.stopPlaying();
+  if (player_.playingMusic || player_.paused()) player_.stopPlaying();
   return player_.startPlayingFile(filename);
 }
 
@@ -112,12 +112,27 @@ void AudioPlayer::update() {
   }
 }
 void AudioPlayer::stop() {
-  if (initialized_ && player_.playingMusic) player_.stopPlaying();
+  if (initialized_ && (player_.playingMusic || player_.paused())) {
+    player_.stopPlaying();
+  }
+}
+void AudioPlayer::togglePause() {
+  if (!initialized_) return;
+  if (player_.playingMusic) {
+    player_.pausePlaying(true);
+  } else if (player_.paused()) {
+    player_.pausePlaying(false);
+  }
 }
 void AudioPlayer::setVolume(uint8_t left, uint8_t right) {
   if (initialized_) player_.setVolume(left, right);
 }
 bool AudioPlayer::isPlaying() const { return initialized_ && player_.playingMusic; }
+bool AudioPlayer::isPaused() { return initialized_ && player_.paused(); }
+uint16_t AudioPlayer::playbackSeconds() {
+  if (!initialized_ || (!player_.playingMusic && !player_.paused())) return 0;
+  return player_.decodeTime();
+}
 
 bool AudioPlayer::configureGpioInput(uint8_t gpio) {
   if (!codecInitialized_) return false;

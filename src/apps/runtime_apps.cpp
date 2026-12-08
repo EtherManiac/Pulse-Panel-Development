@@ -38,6 +38,21 @@ void stopCommon(AppContext& context) {
   context.panel.show();
   context.buttonLeds.clear();
 }
+
+void updateMusicControls(AppContext& context, ShuffledTrackPlayer& tracks) {
+  if (context.buttons.changed(ControlButton::Previous) &&
+      context.buttons.pressed(ControlButton::Previous)) {
+    tracks.previous();
+  }
+  if (context.buttons.changed(ControlButton::PausePlay) &&
+      context.buttons.pressed(ControlButton::PausePlay)) {
+    tracks.togglePause();
+  }
+  if (context.buttons.changed(ControlButton::Next) &&
+      context.buttons.pressed(ControlButton::Next)) {
+    tracks.next();
+  }
+}
 }  // namespace
 
 void EqualizerEventApp::begin(AppContext& context) {
@@ -50,6 +65,7 @@ void EqualizerEventApp::begin(AppContext& context) {
 
 void EqualizerEventApp::update(AppContext& context) {
   updateEventOverlay(context);
+  updateMusicControls(context, tracks_);
   tracks_.update();
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
@@ -68,6 +84,7 @@ void PlaylistEventApp::begin(AppContext& context) {
 
 void PlaylistEventApp::update(AppContext& context) {
   updateEventOverlay(context);
+  updateMusicControls(context, tracks_);
   tracks_.update();
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};

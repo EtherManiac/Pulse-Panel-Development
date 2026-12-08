@@ -27,6 +27,7 @@ constexpr char guitarHeroModeCue[] = "9004.mp3";
 // Keep the standalone hardware test in the system range without colliding
 // with the four menu sounds or the Guitar Hero startup cue.
 constexpr char hardwareTestTrack[] = "9999.mp3";
+constexpr uint16_t previousTrackWindowSeconds = 5;
 // Number of populated user tracks currently expected by the shuffled player.
 constexpr uint16_t trackCount = 25;
 constexpr uint16_t maximumSupportedTracks = 300;

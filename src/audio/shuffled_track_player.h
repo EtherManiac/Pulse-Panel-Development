@@ -9,9 +9,13 @@ class ShuffledTrackPlayer {
  public:
   bool begin(AudioPlayer& player, uint16_t trackCount);
   void update();
+  void next();
+  void previous();
+  void togglePause();
  private:
   void shuffleOrder();
   bool startNextTrack();
+  bool restartCurrentTrack();
   void formatFilename(char* output, size_t outputLength, uint16_t trackNumber);
   AudioPlayer* player_ = nullptr;
   uint16_t order_[AudioConfig::maximumSupportedTracks];

@@ -46,6 +46,9 @@ void AppManager::begin() {
   Serial.print(F("Starting app 1/4: "));
   Serial.println(apps_[activeIndex_].name);
   apps_[activeIndex_].app->begin(context_);
+  // Boot into App 1 with its first selected track paused. The user can start
+  // playback with the Pause/Play button without changing the visual state.
+  if (audio_.isPlaying()) audio_.togglePause();
 }
 
 void AppManager::update(uint32_t nowMs) {
