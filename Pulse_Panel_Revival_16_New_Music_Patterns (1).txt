@@ -1,0 +1,379 @@
+PULSE PANEL REVIVAL - MUSIC PATTERN PREVIEW DESIGN LIBRARY
+=========================================================
+16 new music-pattern design prompts only.
+The four existing music patterns are roughly complete and are not included as prompts; retain them unchanged.
+Design prompts only; no firmware has been written.
+
+HOW TO USE
+----------
+Copy the common implementation contract and one numbered pattern brief into an AI development session. Each brief is self-contained in intent; the common contract supplies hardware and integration constraints. Ask the AI to inspect the actual project interfaces before proposing API calls or assigning preview IDs. The original catalogue numbers 05-20 are retained for cross-reference, NOT as PlatformIO pattern IDs.
+
+COMMON IMPLEMENTATION CONTRACT (APPLIES TO EVERY PATTERN)
+-------------------------------------------------------
+Project: Pulse Panel Revival. Develop/evaluate one pattern at a time in the separate PlatformIO pattern_preview app. Do not change full_system, Guitar Hero, event effects, or music transport logic for this design work.
+Hardware: Arduino Uno R4 WiFi, 32 KB RAM, 256 KB flash; FastLED; five parallel bars of 60 addressable RGB LEDs (300 total), alternating physical orientation; VS1053 audio shield, one audio track at a time; filtered audio feedback A0, volume A1, supply monitor A2 reserved. Use logical bar 1..5 and logical position 0..59 (bottom to top), with actual mapping handled by LedPanel. Outer bars 1/5, inner bars 2/4, center 3. Do not assume actual LED chipset or physical spacing. No frequency analysis is required by any proposal. A0 may be envelope or filtered waveform; confirm before selecting sampling/normalization. Use shared audio state, not independent ADC sampling in every renderer.
+Preview currently has IDs 0 Audio meter, 1 Moving light, 2 Alternating colors, 3 Solid color, 4 Color flash, 5 Blink. Color flash and Blink remain preview examples; not counted as new music patterns. New catalogue numbers do not overwrite preview IDs.
+Controls: Mode selects next preview pattern; Event restarts selected pattern (no overlay or audio cue); Previous, Pause/Play, Next remain music controls. Pattern restart resets only local animation state, not audio playback or shared audio processing. Randomized settings may be selected once per restart with optional fixed seed for reproducible comparison. Do not reseed globally on every restart. Mode selection should initialize the new pattern cleanly.
+Timing: nonblocking elapsed-time update/render, wrap-safe clock comparisons. Initial render target 25-40 fps (25-40 ms/frame), measure actual hardware and preserve VS1053 servicing and button responsiveness. Simulations/history use bounded fixed-rate updates independent of render rate; cap catch-up after long stalls. No blocking delays, dynamic allocation, large buffers, audio layering or stored animation frames. Use fixed arrays, compact state, integer/fixed-point math when appropriate. Avoid rapid high-contrast flashing. All intensity percentages are relative to the existing configured master limit, not electrical current estimates. Respect configured power limits even with all LEDs lit. Music pause/silence: amplitude effects decay naturally; ambient patterns continue unless user specifies otherwise. Beat-reactive effects fall back to ordinary timers or amplitude when beat detection is absent or confidence is low. Beat triggers must be bounded and must not constantly restart an ongoing effect. BPM is optional; no new detector is required to preview a pattern.
+Resources: estimates are illustrative additional pattern state (not measured), exclude the existing 900-byte RGB LED buffer, shared palettes/audio state, library buffers, stack, alignment overhead beyond stated approximations. Verify actual sizeof and runtime headroom; avoid extra RGB buffers unless proven necessary. Low = mostly existing primitives; Medium = additional state, spatial mapping or simulation; High = substantial audio analysis/timing or architecture changes. None of these concepts require high complexity unless optional BPM infrastructure is added.
+Interfaces: Pattern and LedPanel are conceptual reuse targets supplied by the project owner; their signatures and implementations have not been inspected. Do not invent method names, file paths, library versions or build configuration. Inspect the actual source first. Where an interface does not expose an operation, propose the smallest compatible change to the preview app and explain it.
+
+REQUIRED AI RESPONSE FOR EACH BRIEF
+----------------------------------
+Return before writing code:
+- Concise behavior description and bar layout.
+- Parameter table with defaults and safe ranges (milliseconds for time, explicitly labelled units for other values).
+- Audio/beat synchronization and silence/low-confidence fallback.
+- Randomization rules and deterministic restart behavior.
+- Complexity and additional RAM estimate; state what is excluded and justify any new buffer.
+- Reuse opportunities from actual Pattern and LedPanel interfaces; do not invent signatures.
+- Pseudocode or a nonblocking implementation plan (not firmware yet).
+- Acceptance tests, ambiguities and hardware risks, including frame timing, power and audio servicing as relevant.
+
+NEW MUSIC PATTERN CONCEPTS (16)
+======================================================================
+
+05. Breathing
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Calm, organic, ambient.
+Bar layout: All five bars; unified or symmetrical with small inner/outer delays.
+Motion: Smoothly brighten and dim without changing spatial shape. Never cut to black unless configured.
+Audio relationship / beat behavior: Time-based; amplitude can gently increase peak intensity; optional 4-8 beat cycle using trusted BPM.
+Colors: Aurora, Ice, Royal, or warm monochrome. Keep hue stable through each breath.
+Timing and adjustable parameters: Cycle 1500-6000 ms; minimum 15-40%; peak 55-90%; group phase offset 0-90 degrees.
+Randomization: Choose cycle, palette, min/peak and phase at restart. Preserve symmetric phases and smooth waveform.
+Restart behavior: Start at minimum brightness, rising into first cycle.
+Resource limits / extra RAM: 16-48 B additional state; shared phase and color values; use integer wave or lookup.
+Acceptance criteria: Fluid breathing at moderate brightness, no hard blink, no distracting changes between cycles.
+Implementation complexity: Low
+Reuse opportunities (verify actual interfaces): Solid fill, elapsed-time phase, palette and brightness scaling.
+Suggested implementation plan (not firmware): Compute smooth periodic envelope from time; offset phase per group; scale palette color; fill each group.
+Ambiguities / hardware risks: Low brightness quantization may create visible steps; verify minimum and waveform on hardware.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+06. Color Flow
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Fluid, colorful, ambient.
+Bar layout: All five bars; shared spatial gradient with optional mirrored offsets.
+Motion: A continuous palette gradient drifts along the bars like flowing water. No distinct moving objects.
+Audio relationship / beat behavior: Time-based; amplitude may influence drift speed gently; optional one palette rotation per 8-16 beats.
+Colors: Ocean, Sunset, Aurora. Interpolate adjacent palette colors; avoid uncontrolled full-spectrum flicker.
+Timing and adjustable parameters: Gradient span 30-120 logical LEDs; drift 5-30 LEDs/s (33-200 ms per LED); bar phase offset 0-20 LEDs; brightness 35-75%.
+Randomization: Select direction, palette, gradient scale and speed; retain them for the run. Preserve symmetric offsets when selected.
+Restart behavior: Reset gradient phase to a defined position; start continuous movement.
+Resource limits / extra RAM: 16-80 B additional state; sample a shared palette per pixel, no frame history.
+Acceptance criteria: Smooth color progression across neighboring pixels, no banding or sudden wrap seam.
+Implementation complexity: Low
+Reuse opportunities (verify actual interfaces): Alternating-color indexing, palette interpolation and moving-light phase.
+Suggested implementation plan (not firmware): Calculate palette coordinate from logical position, time and group offset; wrap palette index; render all pixels.
+Ambiguities / hardware risks: Check palette endpoint interpolation and cost of per-pixel color lookup.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+07. Comet Trails
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Energetic, elegant, directional.
+Bar layout: All bars or selected mirrored groups; 1-2 heads per active bar.
+Motion: Bright point heads travel with a smooth tail that fades behind them. Optional staggered or opposing directions.
+Audio relationship / beat behavior: Time-based; detected beats can launch a head if a slot is available. Amplitude may scale head intensity.
+Colors: Ice, Ocean or Neon, with bright head and dimmer same-hue tail.
+Timing and adjustable parameters: Traversal 850-4000 ms; head width 1-3 LEDs; tail 5-20 LEDs; launch gap 300-1500 ms; group stagger 0-250 ms.
+Randomization: Choose tail length, direction, speed, palette and stagger. Keep active head count capped; do not randomize tail color per LED.
+Restart behavior: Clear heads and tails; spawn a defined first head or mirrored pair.
+Resource limits / extra RAM: 32-160 B additional state for up to 10 compact head records; analytical tails need no history buffer.
+Acceptance criteria: Clearly visible head and fading tail; no overlapping clutter or discontinuity at wrap unless intentional.
+Implementation complexity: Low
+Reuse opportunities (verify actual interfaces): Moving light, segment drawing and brightness gradient.
+Suggested implementation plan (not firmware): Advance each fixed head from time; render tail as brightness versus distance behind head; recycle expired slots.
+Ambiguities / hardware risks: Handle bounce/wrap tail direction consistently; limit summed overlap.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+08. Radiating Sunrise
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Warm, expansive, dramatic but smooth.
+Bar layout: Center bar origin; inner and outer groups participate with growing delays.
+Motion: A filled region expands vertically from midpoint and outward between groups, then fades and contracts.
+Audio relationship / beat behavior: Amplitude-reactive expansion strength or speed; optional detected beat starts/reinforces expansion; time fallback.
+Colors: Sunset, Ember, warm amber and restrained warm white. Center brightest, edges softer.
+Timing and adjustable parameters: Expansion 500-1200 ms; hold 100-400 ms; contraction 500-1500 ms; group delay 40-180 ms; half-height 10-30 LEDs.
+Randomization: Vary palette warmth, reach, group delay and timing; preserve symmetry and expansion-then-contraction sequence.
+Restart behavior: Start from a dim center, reset expansion phase and pending beat response.
+Resource limits / extra RAM: 24-80 B additional state; time envelopes and three group phases; no pixel history.
+Acceptance criteria: Recognizable center-origin expansion and return, visible at moderate brightness; no abrupt full-panel flash or repeated hard restart on every beat.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Meter fill, breathing envelope, logical bar grouping.
+Suggested implementation plan (not firmware): Calculate attack/hold/release envelope and delayed group phases; derive symmetric half-height and edge fade; draw bounded fills.
+Ambiguities / hardware risks: If beats arrive faster than the cycle, reinforce or ignore them rather than constantly resetting expansion.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+09. Scanner
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Mechanical, precise, futuristic.
+Bar layout: All five bars form one coherent horizontal scanning plane, optionally slightly tilted.
+Motion: A narrow band moves vertically and reflects at ends. Soft leading/trailing edges; all bars share position.
+Audio relationship / beat behavior: Time-based; optional BPM traversal of 2-4 beats; amplitude controls band intensity, not independent positions.
+Colors: Cyan, red, Ice or monochrome with dim background.
+Timing and adjustable parameters: One-way traversal 800-3000 ms; band width 2-6 LEDs; tilt 0-2 LEDs per bar; endpoint dwell 0-200 ms.
+Randomization: Select speed, band width, tilt and direction; keep plane coherent and endpoint behavior fixed.
+Restart behavior: Reset plane to top or bottom and begin chosen direction.
+Resource limits / extra RAM: 16-48 B additional state; one shared phase and optional group offsets.
+Acceptance criteria: Visually reads as a single scanning plane rather than five moving blocks; no overshoot or harsh endpoint jumps.
+Implementation complexity: Low
+Reuse opportunities (verify actual interfaces): Moving light, segment fill and shared phase calculation.
+Suggested implementation plan (not firmware): Compute reflected shared position; offset by bounded tilt; draw soft band across all bars; clip edges.
+Ambiguities / hardware risks: Logical orientations must be corrected; avoid tilt that makes the plane disappear at ends.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+10. Twinkle
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Dreamy, playful, sparse.
+Bar layout: All five bars; density may be biased toward center or outer groups.
+Motion: Small independent points fade in, hold briefly and fade out against a dim background.
+Audio relationship / beat behavior: Time-based; detected beats optionally add 1-3 stars subject to slot cap; silence retains sparse twinkles.
+Colors: Ice, Royal, Aurora or warm white accents on dim related background.
+Timing and adjustable parameters: Spawn 3-20 per second panel-wide; lifetime 200-900 ms; size 1-3 LEDs; attack 50-200 ms; max 24 active stars.
+Randomization: Randomize position, lifetime and palette entry at spawn. Keep density and palette stable; suppress duplicate placements if needed.
+Restart behavior: Clear star slots; start with 1-3 dim stars, then normal spawning.
+Resource limits / extra RAM: 96-288 B additional state for up to 24 compact fixed particle records.
+Acceptance criteria: Readable individual stars with smooth fades; no snowstorm, permanent bright pixels or near-black effect.
+Implementation complexity: Low
+Reuse opportunities (verify actual interfaces): Solid background, fade envelope, palette lookup and fixed particle slots.
+Suggested implementation plan (not firmware): Schedule bounded spawns; assign free slots; compute age-based envelope; draw stars; expire slots.
+Ambiguities / hardware risks: Use rate per elapsed time, not per frame; cap occupancy and avoid excessive overlap.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+11. Fire / Energy
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Organic, warm, intense, flowing.
+Bar layout: All five bars, independent or mirrored heat simulations; heat originates at logical bottoms.
+Motion: Small heat values rise, diffuse and cool, producing flame-like movement without discrete traveling objects.
+Audio relationship / beat behavior: Time-based heat evolution; amplitude/beat optionally raises spark probability within cap. No frequency analysis.
+Colors: Ember, orange/red/yellow or blue energy palette; keep palette and cooling stable.
+Timing and adjustable parameters: Step 30-50 ms; cooling 3-12 heat units per step (0-255 scale, tune to algorithm); spark chance 5-25% per bar per step; base spark region 3-8 LEDs.
+Randomization: Randomize cooling and spark rate at restart; random spark location/heat during simulation. Keep upward flow and palette coherent.
+Restart behavior: Clear heat arrays, seed a few low cells, allow warm-up rather than instantly filling bars.
+Resource limits / extra RAM: 320-448 B additional state including 300 one-byte heat cells; fixed arrays only.
+Acceptance criteria: Visible rising heat and variation, no uniform solid orange, noisy full-panel flicker or mostly black output.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Palette lookup, logical bar mapping, brightness scaling; new heat primitive.
+Suggested implementation plan (not firmware): At fixed simulation step cool cells, propagate heat upward, inject bounded bottom sparks; map each cell to palette on render.
+Ambiguities / hardware risks: Test cooling/spark calibration and step rate; mirrored heat may share state or copy logically; do not assume FastLED helper availability.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+12. Audio Echo
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Spatial, responsive, rhythmic.
+Bar layout: Center immediate, inner pair delayed, outer pair delayed further.
+Motion: Meter fills or amplitude pulses appear to propagate sideways from center.
+Audio relationship / beat behavior: Amplitude-reactive using small timestamped or fixed-rate level history. Optional beat pulse is recorded in same timeline; no frequency bands.
+Colors: One palette with brighter center and slightly cooler/dimmer edges.
+Timing and adjustable parameters: History step 10-20 ms; inner delay 80-200 ms; outer 160-400 ms and greater than inner; release 100-350 ms.
+Randomization: Choose delay pair, palette and gain at restart. Keep mirrored bars matched and delay order consistent.
+Restart behavior: Clear history or seed with current level; center reacts immediately, delayed groups ramp in.
+Resource limits / extra RAM: 48-144 B additional state; up to 41 quantized level samples plus state, assuming 10 ms step and 400 ms max delay.
+Acceptance criteria: Visible center-to-edge propagation, coherent symmetry and meaningful delayed dynamics; not presented as spectral data.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Existing audio meter, group fills, shared A0 level.
+Suggested implementation plan (not firmware): Insert normalized level at fixed time steps into ring; read delayed indices; apply gain/smoothing; render three groups.
+Ambiguities / hardware risks: Ensure sample step is independent of render rate; decide whether global history or private history is used.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+13. Bar Wave
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Rhythmic, architectural, lateral movement.
+Bar layout: All five bars treated as five large luminous columns.
+Motion: A soft column wave travels from left to right, right to left, or center outward. Neighbor columns crossfade as wave passes; no vertical motion.
+Audio relationship / beat behavior: Time-based; beat can advance wave or reinforce an existing crest; optional beat subdivisions with trusted BPM.
+Colors: Ocean, Neon or Royal. Shared hue with optional accent on crest; brightness carries motion.
+Timing and adjustable parameters: Inter-bar delay 100-350 ms; column fade 150-600 ms; cycle 1000-3000 ms; crest width 1-2 bars; rest brightness 10-25%.
+Randomization: Choose wave direction, palette, cadence and crest width. Keep order stable; constrain delay/cycle so crests do not overlap excessively.
+Restart behavior: Start at first bar or center according to direction; reset all column envelopes.
+Resource limits / extra RAM: 16-64 B additional state; five brightness values or calculated phase only.
+Acceptance criteria: Readable sideways travel and crossfade; not five unrelated breaths or abrupt full-panel blinking.
+Implementation complexity: Low
+Reuse opportunities (verify actual interfaces): Solid fill, alternating group layout and breathing envelope.
+Suggested implementation plan (not firmware): Evaluate one traveling envelope per column from phase and group offset; fill whole column with scaled palette color.
+Ambiguities / hardware risks: Center-out has only three group positions; adjust cycle to avoid a long empty gap.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+14. Split Horizon
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Calm, scenic, graphic.
+Bar layout: All five bars display a common dividing boundary, with small mirrored contour offsets.
+Motion: Two large color fields meet at a softly blended horizontal horizon that rises and falls slowly.
+Audio relationship / beat behavior: Time-based; smoothed amplitude may shift boundary by up to 10 LEDs. Optional BPM cycle of 8-16 beats.
+Colors: Ocean blue/teal, Sunset purple/orange, or Ice navy/cyan. Preserve two-color relationship.
+Timing and adjustable parameters: Cycle 3000-10000 ms; boundary base 15-45 LEDs; blend band 3-10 LEDs; contour offset 0-4 LEDs; audio displacement 0-10 LEDs.
+Randomization: Choose palette, boundary range, phase and contour once. Keep colors assigned to their respective sides.
+Restart behavior: Begin at midpoint or selected base height with smooth first movement.
+Resource limits / extra RAM: 16-64 B additional state; no history.
+Acceptance criteria: Clearly visible two-field composition with moving soft edge; no clipping away either field or rapid jitter.
+Implementation complexity: Low
+Reuse opportunities (verify actual interfaces): Solid fill, segment drawing, palette blending and meter smoothing.
+Suggested implementation plan (not firmware): Compute slow horizon height plus bounded audio displacement; add group contour; blend colors around boundary and fill fields.
+Ambiguities / hardware risks: Clamp boundary and blend width to preserve both fields; large lit areas require brightness cap.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+15. Falling Blocks
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Playful, kinetic, arcade-like.
+Bar layout: All five bars as separate narrow lanes, with a shared spawn rhythm.
+Motion: Colored segments fall toward the bottom, land in a stack, and clear or dissolve when a lane is nearly full. This is animation, not gameplay.
+Audio relationship / beat behavior: Time-based; optional detected beats spawn a block if lane slot is free. Falls and clears continue during silence.
+Colors: Two or three coordinated colors; stable color per block; dim background.
+Timing and adjustable parameters: Block size 3-8 LEDs; fall speed 15-60 LEDs/s (17-67 ms per LED); spawn gap 300-1000 ms; clear fade 300-800 ms; clear threshold 42-54 LEDs.
+Randomization: Choose speed, block sizes, lane order, colors; cap one moving block per lane and at most 20 settled records per lane. Do not spawn into a clearing lane.
+Restart behavior: Empty stacks and clear moving blocks; spawn one block after a short initial interval.
+Resource limits / extra RAM: 128-512 B additional state; up to 100 compact settled block records plus five moving records; alternatively 300 byte palette-index cells.
+Acceptance criteria: Recognizable falling, landing and clearing; never accumulates permanently or resembles uncontrolled particle rain.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Moving light, segment fill, palette and fade; new fixed stack state.
+Suggested implementation plan (not firmware): Spawn bounded block; update position from time; detect stack top; settle record; when threshold reached, fade and reset lane; render.
+Ambiguities / hardware risks: Logical bottom must be consistent; clamp collision/stack indices and make clear independent of spawn timing.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+16. Negative Space
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Minimalist, striking, modern.
+Bar layout: All five bars with a softly lit background; mirrored or staggered cutouts.
+Motion: Dark gaps or silhouettes glide through a colored field, making darkness itself the moving object.
+Audio relationship / beat behavior: Time-based; amplitude can vary gap width or background intensity gently. Beat can reverse direction only at a safe transition.
+Colors: Deep blue, purple, red or teal with one related edge highlight. Background brightness limited.
+Timing and adjustable parameters: Gap width 6-18 LEDs; traversal 1200-5000 ms; edge fade 2-5 LEDs; group stagger 0-250 ms; background 25-55%.
+Randomization: Choose gap width, path, direction and background palette once. Keep one gap per bar and preserve readable contrast.
+Restart behavior: Fill background, place gaps at defined starting edges, then begin sweep.
+Resource limits / extra RAM: 16-64 B additional state; analytic mask, no extra buffer.
+Acceptance criteria: Dark shape clearly readable, background not overly bright, no sudden whole-panel blackout or tiny indistinct gaps.
+Implementation complexity: Low
+Reuse opportunities (verify actual interfaces): Solid fill, moving light and brightness-mask/segment primitives.
+Suggested implementation plan (not firmware): Compute gap center by time and bar offset; calculate mask with soft edges; multiply background intensity by mask; draw.
+Ambiguities / hardware risks: At low brightness edge gradients may quantize; ensure background current remains within configured limit.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+17. Orbit
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Futuristic, continuous, perimeter motion.
+Bar layout: Use the virtual perimeter: both outer bars along their length plus the end LEDs of the three middle bars at each end. Interior can be dim or off.
+Motion: One or two luminous packets circulate around the logical perimeter, with fading tails. Top and bottom bridges cross bars sequentially.
+Audio relationship / beat behavior: Time-based; BPM may set lap time to 4-8 beats if confident. Beat can accent packet head; no audio dependency.
+Colors: Cyan, Royal, Ice or warm amber against dim background.
+Timing and adjustable parameters: Lap 2500-8000 ms; packet head 1-3 perimeter positions; tail 6-20 positions; 1-2 packets; background 0-15%.
+Randomization: Choose clockwise/counterclockwise, lap duration, palette and packet count. Keep packets separated; do not switch direction mid-lap.
+Restart behavior: Reset head to a defined corner; clear tails; second packet starts opposite if enabled.
+Resource limits / extra RAM: 24-96 B additional state using analytic perimeter mapping; no lookup table required. Path has 126 unique positions for this geometry.
+Acceptance criteria: Visible uninterrupted loop in logical order, no duplicated corner positions, no confusing jump between endpoints.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Moving light, comet tail gradient, logical LedPanel mapping.
+Suggested implementation plan (not firmware): Map 0..125 path indices to outer-bar positions and six bridge LEDs; derive head position from time; draw wrapped tail distances.
+Ambiguities / hardware risks: Physical gaps between bars make horizontal bridge steps longer than vertical LED spacing; tune dwell or timing after observing panel.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+18. Audio History Ribbon
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Expressive, flowing, waveform-like.
+Bar layout: All five bars display a scrolling time axis; center and mirrored groups act as five quantized level lanes.
+Motion: Each new amplitude sample appears at one end; older samples shift along the bar length. For each time position, illuminate center plus inner/outer groups according to level.
+Audio relationship / beat behavior: Amplitude-reactive. Beat may mark newest sample with an accent. Without music, existing history scrolls out to dim/empty.
+Colors: Ocean, Aurora or Ember; brighter/warmer for strong values, dimmer for quiet values.
+Timing and adjustable parameters: History update 30-100 ms (1.8-6 s across 60 LEDs); thresholds approximately 20/45/70% with hysteresis or soft scaling; optional beat accent 100-250 ms.
+Randomization: Choose palette, scroll direction and history step. Keep thresholds ordered and history cadence fixed until restart.
+Restart behavior: Clear 60-sample history; begin inserting current level at selected edge.
+Resource limits / extra RAM: 80-200 B additional state; 60 one-byte samples, optional beat markers and ring state; no pixel frame history.
+Acceptance criteria: A readable moving history of musical dynamics, distinct from instantaneous meter or lateral audio echo; no misleading frequency labels.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Meter normalization, palette, segment grouping and ring buffer concepts.
+Suggested implementation plan (not firmware): Insert quantized sample into ring on interval; for each logical LED position fetch age sample; convert to center/inner/outer brightness; render.
+Ambiguities / hardware risks: Only one amplitude history exists, not five frequency channels; tune thresholds for A0 dynamic range.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+19. Interference Lattice
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Hypnotic, technical, geometric.
+Bar layout: All five bars sample a coherent two-wave field with different bar phases.
+Motion: Two smooth brightness waves overlap, creating slowly drifting bright nodes and dark valleys. Nodes appear to cross and merge.
+Audio relationship / beat behavior: Time-based; amplitude may gently vary contrast; optional BPM locks one wave period while other drifts slowly.
+Colors: Aurora, Ocean, Royal or two related hues. Use brightness for interference, not random per-pixel colors.
+Timing and adjustable parameters: Wavelengths 12-35 and 24-60 LEDs; wave periods 1200-4000 and 2500-7000 ms; bar phase 15-60 degrees; intensity floor 10-25%.
+Randomization: Select compatible wavelength pair, periods, directions and palette at restart. Avoid identical waves or extreme contrast changes.
+Restart behavior: Reset both phases to defined offsets; smoothly begin wave evolution.
+Resource limits / extra RAM: 24-80 B additional state using integer waveform lookup; optional shared 256-byte table if no suitable library helper exists.
+Acceptance criteria: Recognizable moving nodes and valleys, smooth at frame target; not static stripes, visual noise or expensive per-pixel floating point.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Color flow, breathing waveform, shared palette and logical coordinates.
+Suggested implementation plan (not firmware): Evaluate two bounded wave values from position, bar phase and time; combine by multiply or weighted average; map to brightness/color.
+Ambiguities / hardware risks: Benchmark per-pixel math; use available integer wave primitives or fixed lookup; keep wave periods distinct.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+20. Mosaic Morph
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common implementation contract and required AI response above.
+
+Purpose and mood: Artistic, playful, evolving geometric composition.
+Bar layout: All five bars split into 6-12 vertical tiles each; mirrored groups optional.
+Motion: A stable geometric mosaic changes gradually as a small subset of tiles crossfade to new palette colors. No spatial travel.
+Audio relationship / beat behavior: Time-based; optional beat schedules next tile change, never abrupt onsets. Silence keeps slow morphing.
+Colors: Sunset, Aurora, Royal or other 3-5 color palette; each tile has one stable color target.
+Timing and adjustable parameters: Tile height 5-10 LEDs; change interval 300-1200 ms; fade 200-800 ms and no longer than interval; 1-3 tile groups per change; brightness 30-75%.
+Randomization: Randomize tile targets and selection, not per-pixel values. Keep tile geometry and palette stable; avoid immediate repeats and cap simultaneous morphs.
+Restart behavior: Initialize every tile from palette, set consistent source/target colors, then begin changes after first interval.
+Resource limits / extra RAM: 160-512 B additional state for up to 60 tiles with compact source/target indices and bounded transition bookkeeping.
+Acceptance criteria: Clearly structured evolving mosaic; no flashing checkerboard, random pixel noise or constant whole-panel changes.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Alternating colors, solid fill, palette blend and fixed transition slots.
+Suggested implementation plan (not firmware): Initialize tile array; on schedule choose bounded tile groups; store old/new palette indices; interpolate active tiles; draw clipped segments.
+Ambiguities / hardware risks: Tile height should divide 60 or final tile must be clipped; enforce fade/interval relation and mirrored grouping.
+
+Return the requested design, parameter ranges, implementation plan and risks before writing code.
+
+RECOMMENDED PREVIEW DEVELOPMENT ORDER
+======================================================================
+1. Verify and reuse existing logical mapping, timing, restart and brightness behavior; do not modify the four existing patterns as part of these briefs.
+2. Add high-return low-complexity patterns: 07 Comet Trails, 06 Color Flow, 05 Breathing, 09 Scanner.
+3. Add spatial variety: 08 Radiating Sunrise, 13 Bar Wave, 14 Split Horizon, 16 Negative Space, 17 Orbit.
+4. Add organic/geometric state: 10 Twinkle, 20 Mosaic Morph, 11 Fire / Energy, 15 Falling Blocks, 19 Interference Lattice.
+5. Add audio history: 12 Audio Echo, 18 Audio History Ribbon. Then optional beat/BPM service after A0 characterization.
+Choose final library by actual visual testing, CPU/audio stability, and distinctiveness; not every candidate needs to ship.

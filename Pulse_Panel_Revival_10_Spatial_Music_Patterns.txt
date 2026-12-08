@@ -1,0 +1,313 @@
+PULSE PANEL REVIVAL - SPATIAL MUSIC PATTERN DESIGN ADDENDUM
+=========================================================
+10 additional new music-pattern design prompts (catalogue 21-30).
+Companion to the 16-new-pattern library (05-20). Existing patterns are complete
+and are not included as prompts. Design only; no firmware has been written.
+
+HOW TO USE
+----------
+Supply the common implementation contract, spatial contract, required AI response
+and one numbered brief to the implementation AI. Catalogue numbers are not preview
+pattern IDs. Inspect actual Pattern and LedPanel interfaces before proposing code.
+
+
+COMMON IMPLEMENTATION CONTRACT (APPLIES TO EVERY PATTERN)
+-------------------------------------------------------
+Project: Pulse Panel Revival. Develop/evaluate one pattern at a time in the separate PlatformIO pattern_preview app. Do not change full_system, Guitar Hero, event effects, or music transport logic for this design work.
+Hardware: Arduino Uno R4 WiFi, 32 KB RAM, 256 KB flash; FastLED; five parallel bars of 60 addressable RGB LEDs (300 total), alternating physical orientation; VS1053 audio shield, one audio track at a time; filtered audio feedback A0, volume A1, supply monitor A2 reserved. Use logical bar 1..5 and logical position 0..59 (bottom to top), with actual mapping handled by LedPanel. Outer bars 1/5, inner bars 2/4, center 3. Do not assume actual LED chipset. Use the provisional physical geometry in the spatial contract below; verify center-to-center measurements. No frequency analysis is required by any proposal. A0 may be envelope or filtered waveform; confirm before selecting sampling/normalization. Use shared audio state, not independent ADC sampling in every renderer.
+Preview currently has IDs 0 Audio meter, 1 Moving light, 2 Alternating colors, 3 Solid color, 4 Color flash, 5 Blink. Color flash and Blink remain preview examples; not counted as new music patterns. New catalogue numbers do not overwrite preview IDs.
+Controls: Mode selects next preview pattern; Event restarts selected pattern (no overlay or audio cue); Previous, Pause/Play, Next remain music controls. Pattern restart resets only local animation state, not audio playback or shared audio processing. Randomized settings may be selected once per restart with optional fixed seed for reproducible comparison. Do not reseed globally on every restart. Mode selection should initialize the new pattern cleanly.
+Timing: nonblocking elapsed-time update/render, wrap-safe clock comparisons. Initial render target 25-40 fps (25-40 ms/frame), measure actual hardware and preserve VS1053 servicing and button responsiveness. Simulations/history use bounded fixed-rate updates independent of render rate; cap catch-up after long stalls. No blocking delays, dynamic allocation, large buffers, audio layering or stored animation frames. Use fixed arrays, compact state, integer/fixed-point math when appropriate. Avoid rapid high-contrast flashing. All intensity percentages are relative to the existing configured master limit, not electrical current estimates. Respect configured power limits even with all LEDs lit. Music pause/silence: amplitude effects decay naturally; ambient patterns continue unless user specifies otherwise. Beat-reactive effects fall back to ordinary timers or amplitude when beat detection is absent or confidence is low. Beat triggers must be bounded and must not constantly restart an ongoing effect. BPM is optional; no new detector is required to preview a pattern.
+Resources: estimates are illustrative additional pattern state (not measured), exclude the existing 900-byte RGB LED buffer, shared palettes/audio state, library buffers, stack, alignment overhead beyond stated approximations. Verify actual sizeof and runtime headroom; avoid extra RGB buffers unless proven necessary. Low = mostly existing primitives; Medium = additional state, spatial mapping or simulation; High = more involved projection, visibility or rasterization logic. Some projected 3D concepts are Medium to High due to geometry and sampling; no new BPM infrastructure is required.
+Interfaces: Pattern and LedPanel are conceptual reuse targets supplied by the project owner; their signatures and implementations have not been inspected. Do not invent method names, file paths, library versions or build configuration. Inspect the actual source first. Where an interface does not expose an operation, propose the smallest compatible change to the preview app and explain it.
+
+REQUIRED AI RESPONSE FOR EACH BRIEF
+----------------------------------
+Return before writing code:
+- Concise behavior description and bar layout.
+- Parameter table with defaults and safe ranges (milliseconds for time, explicitly labelled units for other values).
+- Audio/beat synchronization and silence/low-confidence fallback.
+- Randomization rules and deterministic restart behavior.
+- Complexity and additional RAM estimate; state what is excluded and justify any new buffer.
+- Reuse opportunities from actual Pattern and LedPanel interfaces; do not invent signatures.
+- Pseudocode or a nonblocking implementation plan (not firmware yet).
+- Acceptance tests, ambiguities and hardware risks, including frame timing, power and audio servicing as relevant.
+
+
+SPATIAL CONTRACT (APPLIES TO ALL TEN CONCEPTS)
+--------------------------------------------
+The panel is a flat 5 x 60 array, approximately 17 inches wide and 38 inches tall.
+If these dimensions are LED-center spans, horizontal pitch = 17/4 = 4.25 inches;
+vertical pitch = 38/59 = 0.644 inches; pitch ratio = approximately 6.60:1.
+If dimensions describe the enclosure, measure actual LED-center spans instead.
+Logical coordinates for zero-based column c and bottom-up row r:
+  X = (c - 2) * horizontal pitch
+  Y = (r - 29.5) * vertical pitch
+  Z = virtual depth only; there are no physical depth pixels.
+Use physical coordinates or a consistently scaled equivalent, not equal X/Y LED
+indices. Define positive Z away from the viewer and choose a projection convention
+consistently. For perspective, use camera-space depth with a positive near plane;
+clip before division. Orthographic projection is acceptable where perspective is
+not needed. Keep only the nearest visible surface or blend where intentional.
+
+Five columns are a very sparse horizontal sampling grid. Prefer large silhouettes,
+soft edges, slow motion and brightness interpolation across adjacent bars. Do not
+invent LEDs between bars; a subpixel splat is a weighted contribution to real LEDs,
+not extra pixels. Thin curves can disappear between bars: use analytic band coverage
+or conservative horizontal interpolation where necessary. Broadening should not
+turn every shape into a full-panel wash. Use a physical edge softness of roughly
+0.6-1.5 inches vertically and, for thin moving points/curves, interpolate across
+adjacent columns instead of imposing a huge isotropic blur. Measure actual results
+at viewing distance. For depth, use bounded size, color/brightness, parallax and
+occlusion cues rather than relying solely on detailed outlines. No true volumetric
+or stereoscopic display is implied.
+
+Compute time-dependent transforms once per frame; use row/column caches or integer
+wave functions if profiling warrants. Avoid a per-pixel depth buffer by evaluating
+surface intersections directly or by drawing a bounded object list far-to-near.
+All RAM ranges below are illustrative additional state, not measurements, and exclude
+existing RGB buffer, shared palettes/audio, stack, libraries and optional shared LUT.
+All timing ranges are tunable starting points. All brightness percentages refer to
+the configured master limit. Maintain preview controls and music transport unchanged.
+
+
+NEW SPATIAL MUSIC PATTERN CONCEPTS (10)
+======================================================================
+
+
+21. Double Helix
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Organic, futuristic, hypnotic; a projected rotating DNA-like structure.
+Bar layout: All five bars sample two intertwined strands over most of the panel height; center is the vertical rotation axis.
+Motion: Two strands wind around a virtual vertical cylinder 180 degrees apart. As the cylinder rotates, near strands brighten and far strands dim; optional short connecting rungs make the twist readable. Scroll the structure upward slowly or hold its vertical phase.
+Audio relationship / beat behavior: Time-based; smoothed amplitude may increase rotation speed by up to 30% or brighten near strands. Optional trusted BPM sets a 4-8 beat revolution; smooth timer fallback.
+Colors: Cyan/violet, teal/amber, or Ice; use one color per strand and dim rear-facing sections (20-45% of near brightness).
+Timing and adjustable parameters (defaults in parentheses where provided): Revolution 2400-7000 ms (default 4000); vertical pitch 10-20 in (15); radius 5-7.5 in (6.5); vertical drift 0-3 in/s (1); rung spacing 3-6 in (4), optional.
+Randomization: Choose radius, pitch, rotation direction, drift and palette once at restart. Keep strands exactly half a turn apart; near/far shading must track rotation.
+Restart behavior: Reset phase and drift; start with two strands visible at different depths and ramp in over 200-400 ms.
+Resource limits / additional RAM: 48-160 B additional state; analytic row projection; no per-pixel depth map or vertex mesh.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Color Flow, palette blending, logical addressing, brightness gradients.
+Suggested implementation plan (not firmware): For each row compute helix phase and two projected X positions plus Z depths; shade by depth; distribute each strand across neighboring real columns with bounded weights. Draw optional dim rungs only at fixed physical Y intervals. Resolve overlap by drawing farther strand first.
+Acceptance criteria: Two winding strands remain recognizable and front/back shading changes smoothly. Fail if strands vanish between bars, become a flat zigzag, or overlap into a solid sheet.
+Ambiguities / hardware risks: Five columns cannot resolve thin DNA detail. Use at most 1-2 broad turns visible at a time if rungs clutter; verify physical radius and pitch.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+22. Gyroscope
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Mechanical, precise, dramatic; a spinning and precessing ring.
+Bar layout: All five bars form the projection of one large tilted ring centered on the panel; optional second ring only after the first succeeds.
+Motion: A virtual ring rotates in 3D while its plane slowly precesses, appearing as an ellipse that changes width and orientation. A bright moving highlight traces the near rim; the far rim is dimmer.
+Audio relationship / beat behavior: Time-based; beats may reinforce the moving highlight without resetting the rotation. Optional BPM controls highlight orbit only.
+Colors: Ice, cyan, amber or violet; near rim 60-85%, far rim 20-40%; stable dark background.
+Timing and adjustable parameters (defaults in parentheses where provided): Ring radius 5.5-7.5 in (7); spin/highlight lap 1500-4000 ms (2400); precession 6000-16000 ms (10000); tilt 20-65 degrees (45); edge softness 0.6-1.3 in (1).
+Randomization: Choose tilt, precession direction, highlight speed and palette; avoid sustained edge-on orientations and maintain coherent near/far shading.
+Restart behavior: Set a visibly tilted starting plane and highlight at a defined point; fade in 200-400 ms.
+Resource limits / additional RAM: 64-256 B additional state; bounded analytic ellipse or streamed ring segments; no full mesh/depth buffer.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Orbit, Scanner, Comet Trails, spatial masks, palette lookup.
+Suggested implementation plan (not firmware): Update ring orientation once per frame. Project a bounded set of ring samples or intersect projected ellipse with each physical column; derive depth and coverage, then draw far sections before near sections. Handle near-edge-on cases with an angle clamp.
+Acceptance criteria: Changing elliptical silhouette plus moving near-side highlight suggests a real rotating object. Fail if it resembles static parentheses, blinks out edge-on, or consumes excessive frame time.
+Ambiguities / hardware risks: Circular radius is limited by 17-inch width; use a vertical center offset of at most a few inches if desired. Fine ring outlines need interpolation.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+23. Warp Tunnel
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Immersive, energetic, futuristic; forward travel into a virtual corridor.
+Bar layout: All five bars; centered or slightly offset vanishing point, with several nested hollow frames extending toward edges.
+Motion: Perspective-projected corridor frames originate near a vanishing point and expand toward the viewer, passing out of the display. Keep 3-5 frames at different depths visible simultaneously. Far frames dimmer and smaller; optional rectangular corridor instead of elliptical.
+Audio relationship / beat behavior: Time-based forward motion; amplitude may change cruise speed by up to 35%; beats can spawn or accent a frame if spacing permits. Optional 1-2 beats per passing frame.
+Colors: Ocean, violet/cyan or amber; dark interior; far frames 15-35%, near frames 55-85%.
+Timing and adjustable parameters (defaults in parentheses where provided): Frame travel 1800-4200 ms (3000); spawn interval 450-1000 ms (650); frame count 3-5 (4); corridor aspect ratio 1.5-2.2 height/width (1.8); vanishing point offset X +/-1.5 in, Y +/-4 in; edge softness 0.7-1.5 in.
+Randomization: Choose palette, speed, aspect and vanishing point once. Keep frame spacing coherent and near/far order intact. Clamp spawn interval/count combinations.
+Restart behavior: Populate evenly spaced initial depths so motion is visible immediately; reset travel phase and fade in.
+Resource limits / additional RAM: 48-160 B additional state; bounded depth list or analytic periodic depths; no frame storage.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Radiating Sunrise, spatial masks, palette gradients, elapsed-time phase.
+Suggested implementation plan (not firmware): Use positive camera-space depth and perspective scale focal/depth. For each frame calculate projected bounds, brightness and edge coverage; composite back-to-front. Clip or retire near frames before the near plane and recycle at the far end.
+Acceptance criteria: Several distinct hollow frames suggest forward travel, not a single expanding pulse. Fail if frames merge into a solid fill, disappear at columns, or flash at near-plane recycling.
+Ambiguities / hardware risks: Keep the nearest frames broad and let clipping occur gradually; perspective must never divide by zero.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+24. Bouncing Orb
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Playful, physical, luminous; a ball moving in virtual depth.
+Bar layout: All five bars sample a single shaded sphere against a dim background; the orb travels vertically and horizontally.
+Motion: A virtual ball follows a smooth gravity-like bounce between upper and lower regions while drifting sideways and toward/away from the viewer. Apparent size changes with depth; a fixed virtual light produces a bright side and shaded side.
+Audio relationship / beat behavior: Time-based; detected beats may add bounded energy at the next bounce or brighten a short contact accent. Do not teleport the ball to a beat.
+Colors: Gold, cyan, violet or jade, with a related highlight; use a fixed upper-left light and dim shadow side.
+Timing and adjustable parameters (defaults in parentheses where provided): Bounce period 1500-3500 ms (2300); projected radius 3.5-6.5 in (4.8); sideways excursion +/-2-4 in (3); depth cycle 3500-9000 ms (6000); contact accent 100-250 ms; edge softness 0.6-1.2 in.
+Randomization: Choose trajectory phase, palette, radius range and bounce duration; constrain center positions so the sphere remains mostly visible; no abrupt randomized velocities.
+Restart behavior: Begin near upper-middle with a defined downward trajectory and depth phase.
+Resource limits / additional RAM: 40-160 B additional state; analytic disk coverage and approximate sphere normal, no 3D model or depth buffer.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Moving Light, spatial masks, brightness scaling, palette gradients.
+Suggested implementation plan (not firmware): Calculate center, apparent radius and depth once per frame; for each LED compute physical distance to center; inside disk estimate surface normal and fixed-light shading. Soften silhouette and clamp all brightness.
+Acceptance criteria: Ball looks rounded, travels between columns smoothly and has convincing bounce timing. Fail if it becomes a rectangular band, disappears horizontally, or repeatedly clips badly.
+Ambiguities / hardware risks: Radius should span at least two to three bars near the main viewing area; use a lookup or approximation for expensive square roots if needed.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+25. Rotating Pinwheel
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Graphic, energetic, mechanical; rotating blades with depth cues.
+Bar layout: All five bars sample a rotating three-blade or four-blade shape around a center hub.
+Motion: Broad curved blades rotate around the center, like a turbine viewed slightly obliquely. Near blades are brighter, far blades dimmer; a smooth radial taper and subtle tilt suggest a rotating surface.
+Audio relationship / beat behavior: Time-based; BPM can control one revolution per 4-8 beats; beat accents change contrast rather than reset orientation.
+Colors: Teal/blue, magenta/violet or amber/red; one related blade palette, dim central hub, dark gaps.
+Timing and adjustable parameters (defaults in parentheses where provided): Revolution 3000-8000 ms (5000); blade count 3-4 (3); angular width 30-55 degrees (45); twist 10-35 degrees (20); physical radius 12-18 in (15) clipped to panel; tilt 0-25 degrees (15).
+Randomization: Choose blade count, direction, twist, tilt and palette at restart; retain blade spacing and keep enough dark space between blades.
+Restart behavior: Begin at a fixed angle with one blade crossing the center region; fade up over 250-400 ms.
+Resource limits / additional RAM: 32-128 B additional state plus optional shared angle lookup; no image buffer.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Color Flow, Interference Lattice, brightness masks, waveform functions.
+Suggested implementation plan (not firmware): Use physical coordinates relative to hub and inverse tilt scaling. Compute angular phase and radial distance; evaluate periodic blade coverage with radius-dependent twist and smooth edges; shade by angular depth cue. Cache static coordinate terms if needed.
+Acceptance criteria: Broad coherent arms rotate together with clearly visible dark gaps and gradual edge movement. Fail if it resembles independently blinking bars or rapid repetitive high-contrast flashes.
+Ambiguities / hardware risks: Sparse horizontal sampling can make narrow angular blades alias. Limit rotational speed and test at intended viewing distance.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+26. Terrain Flyover
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Scenic, cinematic, ambient; movement over a projected 3D landscape.
+Bar layout: All bars display 3-5 layered terrain ridgelines below a distant vanishing region, with a dim sky above.
+Motion: Virtual cross-sections of gently rolling terrain move from distant horizon toward the viewer. Near ridges appear wider, brighter and lower; distant ridges compress together. Keep terrain continuous across columns and let nearer terrain hide portions of distant layers.
+Audio relationship / beat behavior: Time-based; smoothed amplitude may increase terrain relief or travel speed by up to 20%. No frequency analysis or beat dependency.
+Colors: Blue/cyan night landscape, purple/orange dusk or teal/green; distant layers cooler/dimmer, near layers richer.
+Timing and adjustable parameters (defaults in parentheses where provided): Near-to-far travel cycle 4000-10000 ms (7000); ridges 3-5 (4); ridge spacing 2-5 in projected at mid-depth; terrain height variation 1-5 in (3); horizon Y +4 to +12 in (8); speed modulation smoothing 300-800 ms.
+Randomization: Choose palette, terrain seed, relief and travel speed once; keep world height function continuous so no random ridge jumps.
+Restart behavior: Reset camera travel to a fixed seed/phase and initialize all visible ridges.
+Resource limits / additional RAM: 80-320 B additional state; sample 5 columns x up to 5 ridges; optional compact height cache; no terrain mesh.
+Implementation complexity: Medium to High
+Reuse opportunities (verify actual interfaces): Split Horizon, Color Flow, spatial fill and palette blending.
+Suggested implementation plan (not firmware): Generate a smooth procedural height function of world X and Z. For each depth slice project five column heights using bounded perspective or a calibrated depth mapping; render distant ridges first and nearer silhouettes over them. Advance depth continuously and recycle far slices.
+Acceptance criteria: Foreground appears to move faster than distant ridges, producing parallax and depth. Fail if it becomes a static equalizer, unrelated stacked stripes or visibly discontinuous ridge jumps.
+Ambiguities / hardware risks: Five columns favor broad hills over detailed wireframes. Prefer filled silhouettes if individual ridgelines alias; tune to preserve separation.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+27. Eclipse
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Dramatic, elegant, atmospheric; a luminous disc partially hidden by a moving body.
+Bar layout: All five bars sample a large glowing disc and an overlapping dark occluder; the surrounding corona remains visible.
+Motion: A dark circular body moves across the luminous disc in an arc, forming crescents and a partial or near-total eclipse. Corona brightens gently near alignment, followed by gradual re-emergence.
+Audio relationship / beat behavior: Time-based; smoothed amplitude subtly strengthens corona intensity; optional beat accents only during near alignment, no abrupt blackout.
+Colors: Warm amber/red sun, ice-blue moon or violet star; dark body 0-10%, corona 20-55%, disc 40-75%.
+Timing and adjustable parameters (defaults in parentheses where provided): Pass duration 7000-18000 ms (12000); disc radius 5.5-7.5 in (7); occluder radius 4.5-7 in (6); corona thickness 0.8-2 in (1.3); path offset Y 0-3 in (1.5); hold near alignment 0-1000 ms.
+Randomization: Choose path direction, offset, disc/occluder radii and palette; preserve gradual occlusion, allow partial eclipses, maintain visible corona.
+Restart behavior: Begin with unobscured disc and occluder outside or near edge of disc; reset path phase.
+Resource limits / additional RAM: 32-128 B additional state; two analytic distance masks plus corona; no alpha/depth buffer.
+Implementation complexity: Low to Medium
+Reuse opportunities (verify actual interfaces): Solid Color, Negative Space, Radiating Sunrise, brightness masks.
+Suggested implementation plan (not firmware): Calculate disc and moving occluder centers; compute soft disc coverage and occluder mask per LED; apply occlusion to disc but retain a separately bounded corona. Use smooth cycle reset when occluder is outside disc.
+Acceptance criteria: Crescent changes shape smoothly and eclipse is recognizable without full-panel flashes. Fail if dark object is invisible, corona overwhelms crescent, or reset produces a visible jump.
+Ambiguities / hardware risks: An accurate thin crescent may miss a column; broaden edge coverage conservatively or favor partial eclipse geometry.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+28. Elastic Space Grid
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Scientific, fluid, tactile; a projected fabric-like lattice deforming under a moving force.
+Bar layout: Five bars represent columns of a coarse virtual grid with 6-10 horizontal strands and subtle vertical hints only at real bar locations.
+Motion: A localized virtual impact or traveling depression bends the horizontal grid strands, creating a ripple that spreads over the surface. The apparent spacing and brightness change as the surface tilts and stretches.
+Audio relationship / beat behavior: Amplitude or beat-reactive: accepted beats excite bounded deformation impulses; time-based wandering impulse fallback. Decay smoothly; do not restart the whole mesh.
+Colors: Cyan/blue, violet or jade; dim lattice, brighter displaced crests; keep gaps between strands dark.
+Timing and adjustable parameters (defaults in parentheses where provided): Grid row spacing 3.5-6 in (4.5); displacement 0.7-2.5 in (1.5); impulse travel/decay 900-2500 ms (1600); ripple wavelength 7-15 in (10); impulse interval 600-2200 ms; max 2 active impulses.
+Randomization: Choose grid spacing, palette and impulse origin; keep displacement below roughly half grid spacing and cap summed impulses to avoid strand crossings.
+Restart behavior: Reset impulses and show a flat, dim grid; introduce one deformation after 200-500 ms.
+Resource limits / additional RAM: 64-256 B additional state; bounded impulse records and optional 5 x 10 row cache; no mesh or depth buffer.
+Implementation complexity: Medium to High
+Reuse opportunities (verify actual interfaces): Interference Lattice, Scanner, audio envelopes, line/segment fills.
+Suggested implementation plan (not firmware): For each physical column and nominal grid row evaluate a smooth spatially attenuated impulse wave. Interpret deformation as projected vertical displacement and shading; draw soft horizontal strand intersections and optionally faint column hints. Clip positions and clamp combined displacement.
+Acceptance criteria: Grid visibly bends and relaxes across bars like an elastic surface. Fail if it resembles ordinary parallel scanning bands or strands cross and become noise.
+Ambiguities / hardware risks: This is a stylized projected surface, not a physics simulation. Use broad wavelengths and avoid rendering thin lines that disappear between frames.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+29. Hyperspace Parallax
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Energetic, spacious, cinematic; stars approaching through depth.
+Bar layout: All five bars represent a sparse perspective view into a virtual star field; use the full height and width, not independent falling particles.
+Motion: Fixed-count stars travel toward the viewer along virtual Z. Their projected points spread radially away from a vanishing point, grow brighter and larger, and leave short radial trails before exiting. Near stars move faster on screen than distant stars.
+Audio relationship / beat behavior: Time-based; beats may boost a few stars or briefly increase cruise speed. Use smoothed amplitude and avoid synchronized mass spawning.
+Colors: Ice white, cyan, pale gold or violet; dim distant stars and brighter near stars; no full-panel wash.
+Timing and adjustable parameters (defaults in parentheses where provided): Active stars 8-16 (12); flight duration 2500-6500 ms (4000); trail length 0.5-3 in (1.5); size 0.6-1.8 in vertical; vanishing point X +/-1.5 in, Y +/-4 in; speed smoothing 200-500 ms.
+Randomization: Choose star world positions, depth, speed and palette within bounds; stagger lifetimes and cap per-frame recycling. Keep one vanishing point stable.
+Restart behavior: Initialize stars at distributed depths and positions, then advance forward immediately.
+Resource limits / additional RAM: 128-384 B additional state; 16 fixed star slots maximum; no persistent RGB trail buffer.
+Implementation complexity: Medium
+Reuse opportunities (verify actual interfaces): Twinkle, Comet Trails, particle slots, spatial interpolation.
+Suggested implementation plan (not firmware): Advance positive camera-space depth toward near plane, project X/Y using focal/depth, and project a previous depth for short radial trail. Splat onto adjacent real columns and rows with bounded brightness. Recycle stars beyond bounds or near clip into far depth.
+Acceptance criteria: Stars diverge radially and speed up as they approach; sparse points remain distinct. Fail if horizontal motion disappears, stars teleport across columns, or it looks like ordinary vertical meteors.
+Ambiguities / hardware risks: The sparse columns require interpolation for point particles; limit per-star trail samples and guard projection divisions.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+30. Hourglass Vortex
+----------------------------------------------------------------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app. Follow the common and spatial contracts and required AI response above.
+
+Purpose and mood: Hypnotic, energetic, sculptural; a twisting particle funnel.
+Bar layout: All bars sample two virtual cones joined at the panel center, with wider upper and lower regions.
+Motion: Particles descend around a rotating hourglass-shaped surface. They converge toward a narrow central waist, accelerate through it, then spiral outward below. Near-facing particles brighten and rear-facing particles dim.
+Audio relationship / beat behavior: Time-based; amplitude can widen the funnel or increase flow speed slightly. Beats may release a bounded particle group; timer fallback maintains continuous flow.
+Colors: Purple/cyan, amber/gold or green/teal; brighter waist highlights and dimmer far-side particles.
+Timing and adjustable parameters (defaults in parentheses where provided): Particle transit 3500-7500 ms (5000); active particles 12-24 (18); outer radius 5.5-7.5 in (7); waist radius 0.8-2 in (1.5); twist 1-2 turns per transit; particle trail 0.5-2 in; spawn interval 200-600 ms subject to slot limit.
+Randomization: Choose twist direction, palette, speed and radius profile once; stagger phases and maintain a narrow but visible waist. Cap particle density.
+Restart behavior: Initialize particles at distributed heights and azimuths; reset flow and rotation phase.
+Resource limits / additional RAM: 144-480 B additional state; fixed 24 particle slots or procedural phase offsets; no depth buffer.
+Implementation complexity: Medium to High
+Reuse opportunities (verify actual interfaces): Double Helix, Comet Trails, Twinkle, spatial projection.
+Suggested implementation plan (not firmware): For each particle derive height from transit phase, radius from a smooth hourglass profile and azimuth from twist and time. Project X and virtual Z (orthographic is sufficient); shade by Z and splat to neighboring real LEDs. Draw far-to-near or use bounded max blending, and recycle at ends.
+Acceptance criteria: Clearly visible narrowing and widening with circulating motion and depth shading. Fail if it collapses to a single center column for too long, looks like falling rain, or becomes a solid hourglass silhouette.
+Ambiguities / hardware risks: Waist is narrower than one column pitch, so brightness interpolation is essential. Use fewer particles if the shape becomes congested.
+
+Return the requested design, parameter table, implementation plan and risks before writing code.
+
+
+RECOMMENDED EVALUATION ORDER
+----------------------------
+1. Eclipse (27): easiest physical-coordinate masks and occlusion test.
+2. Bouncing Orb (24): test physical proportions, soft coverage and shading.
+3. Double Helix (21): test horizontal interpolation and virtual depth.
+4. Warp Tunnel (23): test near-plane clipping and perspective.
+5. Rotating Pinwheel (25), Gyroscope (22): test angular motion and aliasing.
+6. Hyperspace Parallax (29), Hourglass Vortex (30): reuse bounded particles.
+7. Terrain Flyover (26), Elastic Space Grid (28): more involved projected surfaces.
+
+Preview tests common to every concept: run with music, silence, paused music and
+repeated Event restarts; verify Mode and music controls remain responsive; inspect
+actual frame timing, power and memory headroom. Compare a fixed-seed run with several
+randomized restarts at the intended viewing distance. Verify logical orientations
+and physical LED center spacing before judging shape geometry. No changes to
+full_system or existing pattern renderers are required by these design prompts.

@@ -1,0 +1,36 @@
+PULSE PANEL REVIVAL - TODO
+
+Expand Playlist Mode
+---------------------
+The current Playlist Mode runs a fixed sequence of light patterns. Replace or
+extend it with a system that can randomly select from a collection of patterns
+while staying within configurable parameters.
+
+Each pattern should also support randomized parameters, such as:
+- Color selection or color palettes
+- Timing and delay ranges
+- Pattern duration
+- Other pattern-specific limits as needed
+
+The goal is controlled variation: the playlist should feel dynamic and
+unpredictable while remaining visually coherent and hardware-friendly.
+
+Beat and BPM Tracking
+---------------------
+Investigate tracking the music's BPM and detecting beats so playlist or
+pattern changes can be synchronized to the beat when practical.
+
+Visual Events
+-------------
+Brainstorm and design additional visual events for the Event button, including
+short effects, overlays, bursts, transitions, and other memorable reactions.
+
+Pattern Library
+---------------
+Add more music-reactive and ambient light patterns to the Playlist Mode system.
+Keep the pattern count and parameter ranges manageable for the device and for
+future maintenance.
+
+Initial variety targets:
+- 10-12 music pattern types total
+- 6-8 visual event patterns

@@ -1,0 +1,119 @@
+PULSE PANEL REVIVAL - PATTERN PREVIEW GUIDE
+
+PURPOSE
+-------
+The project has a separate PlatformIO app named pattern_preview. It is used to
+develop and evaluate one visual pattern at a time without changing the normal
+full_system app.
+
+The preview app displays 26 patterns from the project design library. The ten
+spatial patterns, numbered 21 through 30, appear first. They are followed by
+the 16 music patterns, numbered 05 through 20. The original six pattern
+examples remain in the source as references but are not part of this
+navigation cycle.
+
+The spatial patterns use the physical five-bar layout as five logical columns.
+They are first-pass analytic previews designed for the panel's very tall
+approximately 6.6:1 width-to-height geometry. They should be tuned on the
+actual hardware after visual review.
+
+CONTROLS IN THE PREVIEW APP
+---------------------------
+  Next          Select the next pattern: 21-30, then 05-20, then back to 21
+  Event         Restart the current pattern
+  Previous      Previous music track, or restart/previous according to timing
+  Pause/Play    Pause or resume music
+  Mode          Not used for pattern selection in this preview app
+
+The preview uses the same 5-bar x 60-LED panel, FastLED, VS1053 audio
+hardware, A0 audio feedback input, and Arduino Uno R4 WiFi constraints as the
+main project. The VS1053 plays one audio track at a time.
+
+PATTERN DESCRIPTION CRITERIA
+----------------------------
+When describing a pattern to another AI, provide:
+
+1. Name
+   A short, distinct name.
+
+2. Purpose and mood
+   Calm, energetic, dramatic, playful, mechanical, ambient, etc.
+
+3. Bar layout
+   Explain whether the effect uses all five bars or groups such as outer bars,
+   inner bars, and center bar.
+
+4. Motion
+   Describe direction, movement, trails, waves, pulses, fills, fades, or other
+   visual behavior.
+
+5. Audio relationship
+   State whether it is audio-reactive, beat-reactive, BPM-aware, amplitude-
+   reactive, or time-based. Do not require frequency analysis unless it is
+   specifically justified.
+
+6. Colors
+   Give preferred colors or palettes, whether colors may be randomized, and
+   whether brightness should vary.
+
+7. Timing
+   Give approximate speed, delay, cycle, fade, or duration ranges in
+   milliseconds. Identify which values should be parameters.
+
+8. Randomization
+   Identify what may vary and what must remain stable so the result stays
+   coherent instead of chaotic.
+
+9. Restart behavior
+   Explain what should happen when the pattern begins again.
+
+10. Resource limits
+    Avoid dynamic allocation, large buffers, blocking delays, and effects that
+    require more than the available 300 LEDs and Uno R4 resources.
+
+11. Acceptance criteria
+    State what would make the pattern successful and what would make it too
+    busy, too dim, too repetitive, or otherwise undesirable.
+
+RECOMMENDED AI OUTPUT
+---------------------
+Ask the AI to return:
+  - A concise behavior description
+  - A list of parameters with suggested ranges
+  - Audio/beat synchronization behavior
+  - Randomization rules
+  - Complexity and memory estimate
+  - Reuse opportunities from existing Pattern and LedPanel interfaces
+  - Pseudocode or implementation plan
+  - Any ambiguities or hardware risks
+
+EXAMPLE PROMPT
+--------------
+Design one visual pattern for the Pulse Panel Revival pattern_preview app.
+
+Pattern name: Radiating sunrise
+Purpose: A warm, gradual effect that feels energetic but not frantic.
+Bar layout: Use all five bars. Treat the center bar as the origin and the outer
+bars as the widest part of the effect.
+Motion: A warm color should expand outward from the center, fade toward the
+edges, then contract and repeat. Avoid abrupt full-panel flashes.
+Audio relationship: React primarily to overall amplitude from the filtered A0
+audio input. Stronger audio should increase expansion speed and brightness.
+Beat behavior: If reliable beat detection is available, use a detected beat to
+start or reinforce an expansion. The pattern must still work as a smooth
+time-based effect when no beat is detected.
+Colors: Use orange, red, and warm white. Allow small palette variation, but do
+not choose unrelated random colors.
+Timing: Expansion should normally take 500-1200 ms. Fade and contraction
+should be adjustable parameters.
+Randomization: Randomize speed and palette warmth within controlled ranges.
+Keep the overall sunrise behavior recognizable every time it restarts.
+Restart behavior: Begin from a dim center and build outward.
+Constraints: Use the existing Pattern and LedPanel interfaces. Do not use
+blocking delays, dynamic memory allocation, audio layering, or large frame
+buffers. Keep the effect suitable for 300 addressable LEDs on an Arduino Uno
+R4 WiFi.
+
+Return the behavior description, parameter table, suggested safe ranges,
+randomization rules, implementation plan, resource considerations, and a list
+of questions or ambiguities before writing code.
