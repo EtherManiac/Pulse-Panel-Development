@@ -84,7 +84,7 @@ void AppManager::stop() {
 void AppManager::updateButtonLeds() {
   for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
     const ControlButton button = static_cast<ControlButton>(index);
-    buttonLeds_.set(ledForButton(button), buttons_.pressed(button));
+    buttonLeds_.set(ledForButton(button), !buttons_.pressed(button));
   }
 }
 

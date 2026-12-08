@@ -151,7 +151,7 @@ void loop() {
   for (ControlButton button : allButtons) {
     if (!buttons.changed(button)) continue;
     const bool pressed = buttons.pressed(button);
-    buttonLeds.set(correspondingLed(button), pressed);
+    buttonLeds.set(correspondingLed(button), !pressed);
     const uint8_t bar = static_cast<uint8_t>(button);
     if (pressed) {
       if (!pulses.beginHold(bar, buttonColors[bar], nowMs)) {

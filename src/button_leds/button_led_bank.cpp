@@ -2,10 +2,10 @@
 #include "config/pin_config.h"
 
 void ButtonLedBank::begin() {
-  // Establish the active-low OFF level before switching each pin to output to
+  // Establish the active-high OFF level before switching each pin to output to
   // avoid a visible startup flash.
   for (uint8_t index = 0; index < ledCount; ++index) {
-    digitalWrite(Pins::buttonLeds[index], HIGH);
+    digitalWrite(Pins::buttonLeds[index], LOW);
     pinMode(Pins::buttonLeds[index], OUTPUT);
   }
   mask_ = 0;
@@ -27,7 +27,7 @@ void ButtonLedBank::setMask(uint8_t mask) {
   for (uint8_t index = 0; index < ledCount; ++index) {
     const uint8_t bit = 1U << index;
     if (changed & bit) {
-      digitalWrite(Pins::buttonLeds[index], mask & bit ? LOW : HIGH);
+      digitalWrite(Pins::buttonLeds[index], mask & bit ? HIGH : LOW);
     }
   }
   mask_ = mask;

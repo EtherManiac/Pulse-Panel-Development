@@ -41,7 +41,7 @@ ButtonLed correspondingLed(ControlButton button) {
 }
 
 void applyState(ControlButton button) {
-  buttonLeds.set(correspondingLed(button), buttons.pressed(button));
+  buttonLeds.set(correspondingLed(button), !buttons.pressed(button));
 }
 
 void printState(ControlButton button) {
