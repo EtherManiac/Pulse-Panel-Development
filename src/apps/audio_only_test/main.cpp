@@ -18,7 +18,7 @@ void setup() {
   Serial.print(F("Playing hardware test track: "));
   Serial.println(AudioConfig::hardwareTestTrack);
   if (!audio.play(AudioConfig::hardwareTestTrack)) {
-    Serial.println(F("ERROR: Could not start 0001.mp3"));
+    Serial.println(F("ERROR: Could not start 9999.mp3"));
   }
 }
 void loop() {

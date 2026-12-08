@@ -5,7 +5,9 @@ bool ShuffledTrackPlayer::begin(AudioPlayer& player, uint16_t trackCount) {
   player_ = &player;
   trackCount_ = trackCount;
   nextIndex_ = 0;
-  for (uint16_t i = 0; i < trackCount_; ++i) order_[i] = i + 1;
+  for (uint16_t i = 0; i < trackCount_; ++i) {
+    order_[i] = AudioConfig::userTrackFirst + i;
+  }
   shuffleOrder();
   return startNextTrack();
 }

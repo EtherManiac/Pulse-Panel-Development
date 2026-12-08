@@ -6,8 +6,28 @@ namespace AudioConfig {
 // 40% of the signal amplitude produced by the previous value of 20 (-10 dB).
 constexpr uint8_t startupVolumeLeft = 36;
 constexpr uint8_t startupVolumeRight = 36;
-// Four-digit names match the SD card scheme in the old speaker demo.
-constexpr char hardwareTestTrack[] = "0001.mp3";
+// SD-card filename policy:
+//   0000-1000: user music/audio
+//   9000-9999: system cues, tests, and app startup audio
+// Playback keeps the established 0001 starting point; 0000 remains inside
+// the reserved user range but is not part of the current shuffled sequence.
+constexpr uint16_t userTrackFirst = 1;
+constexpr uint16_t userTrackLast = 1000;
+constexpr uint16_t systemTrackFirst = 9000;
+constexpr uint16_t systemTrackLast = 9999;
+
+// Guitar Hero startup cue played while the five lights appear.
+constexpr char guitarHeroIntroTrack[] = "9000.mp3";
+constexpr char guitarHeroMainTrack[] = "0016.mp3";
+// 9001-9004 are the menu/page transition sounds, one per app.
+constexpr char equalizerModeCue[] = "9001.mp3";
+constexpr char playlistModeCue[] = "9002.mp3";
+constexpr char eventOnlyModeCue[] = "9003.mp3";
+constexpr char guitarHeroModeCue[] = "9004.mp3";
+// Keep the standalone hardware test in the system range without colliding
+// with the four menu sounds or the Guitar Hero startup cue.
+constexpr char hardwareTestTrack[] = "9999.mp3";
+// Number of populated user tracks currently expected by the shuffled player.
 constexpr uint16_t trackCount = 25;
 constexpr uint16_t maximumSupportedTracks = 300;
 }  // namespace AudioConfig

@@ -47,9 +47,8 @@ constexpr CRGB buttonColors[] = {
 // physical wiring. Position five is therefore the sixth LED from the bottom.
 constexpr uint16_t targetRowPosition = 5;
 
-// 0017 is the one-time startup cue. This temporary switch keeps 0016 as the
-// main looping track; set it false to return to shuffled playback afterward.
-constexpr char introTrack[] = "0017.mp3";
+// 9000 is the one-time system startup cue. 0016 remains the main user track.
+constexpr char introTrack[] = "9000.mp3";
 constexpr bool forceMainTrack0016 = true;
 constexpr char forcedMainTrack[] = "0016.mp3";
 
@@ -89,9 +88,9 @@ void setup() {
                                     : F("Audio hardware unavailable"));
   buttons.begin(audio);
   if (audioHardwareReady) {
-    Serial.println(F("Playing startup track: 0017.mp3"));
+    Serial.println(F("Playing startup track: 9000.mp3"));
     if (!audio.play(introTrack)) {
-      Serial.println(F("Could not start 0017.mp3"));
+      Serial.println(F("Could not start 9000.mp3"));
       introTrackFinished = true;
     }
   } else {
