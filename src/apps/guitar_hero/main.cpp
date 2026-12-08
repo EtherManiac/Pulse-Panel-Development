@@ -16,9 +16,9 @@ ButtonInputs buttons;
 ButtonLedBank buttonLeds;
 LedPanel panel;
 // Notes spawn at the far end and travel down toward logical position zero.
-// The head moves while held and leaves its tail at the spawn end. A slower
-// three-second crossing makes both movement and same-rate growth less abrupt.
-TriggeredPulsePattern pulses(3000, 3, 200, true, 100, true);
+// Notes cross the bar in 0.9 seconds. While held, the moving head leaves its
+// tail pinned at the top; release detaches the tail without capping note length.
+TriggeredPulsePattern pulses(900, 3, 200, true, 100, true);
 SerialStopMonitor stopMonitor;
 AudioState audioState;
 ControlState controlState;

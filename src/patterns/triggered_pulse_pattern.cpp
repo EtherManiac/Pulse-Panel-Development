@@ -75,8 +75,9 @@ bool TriggeredPulsePattern::update(LedPanel& panel,
       int32_t head = 0;
       int32_t tail = 0;
       if (growWhileMoving_) {
-        // The head moves immediately. While held, the tail remains at the
-        // spawn end, so growth and travel occur at exactly the same rate.
+        // The head moves immediately. While held, the tail stays pinned at the
+        // spawn end so every new part of the note visibly enters from the top.
+        // On release, the tail detaches and follows at the same travel speed.
         const uint32_t headAge = context.nowMs - pulse.spawnedAt;
         const uint32_t tailAge = pulse.held
             ? 0
@@ -92,9 +93,8 @@ bool TriggeredPulsePattern::update(LedPanel& panel,
         // starts the completed note moving.
         const uint32_t heldDuration =
             (pulse.held ? context.nowMs : pulse.releasedAt) - pulse.spawnedAt;
-        const int32_t bodyLength = min<int32_t>(
-            LedConfig::ledsPerBar,
-            1 + heldDuration / growthTimeMsPerPixel_);
+        const int32_t bodyLength =
+            1 + heldDuration / growthTimeMsPerPixel_;
         const uint32_t travelAge = pulse.held
             ? 0
             : context.nowMs - pulse.releasedAt;
