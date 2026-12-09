@@ -98,6 +98,7 @@ class NewMusicPattern final : public Pattern {
   uint8_t blockBrightness_[LedConfig::barCount] = {};
   uint8_t fireBaseHeat_[LedConfig::barCount] = {};
   uint16_t negativeSpacePeriodMs_[LedConfig::barCount] = {};
+  uint8_t elasticHue_[9] = {};
   uint16_t oceanPrimaryPeriodMs_ = 3200;
   uint16_t oceanSecondaryPeriodMs_ = 7000;
   uint8_t oceanWavelength_ = 32;

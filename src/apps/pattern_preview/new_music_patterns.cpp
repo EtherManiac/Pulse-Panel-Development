@@ -122,6 +122,16 @@ void NewMusicPattern::begin(LedPanel&, const VisualContext& context) {
   oceanDirection_ = (nextRandom() & 1U) == 0U ? -1 : 1;
   oceanDiagonalSlope_ = static_cast<int8_t>(nextRandom() % 7U) - 3;
 
+  if (id_ == NewMusicPatternId::ElasticSpaceGrid) {
+    // Give each strand its own related-but-distinct hue. The previous
+    // renderer used only small fixed hue steps, which made the grid read as
+    // one narrow-color band.
+    for (uint8_t strand = 0; strand < 9; ++strand) {
+      elasticHue_[strand] = static_cast<uint8_t>(
+          paletteHue_ + strand * 18U + randomByte(34));
+    }
+  }
+
   if (id_ == NewMusicPatternId::MosaicMorph) {
     for (uint8_t tile = 0; tile < LedConfig::ledCount / 6; ++tile) {
       state_[tile] = static_cast<uint8_t>(paletteHue_ + randomByte(70));
@@ -442,9 +452,10 @@ void NewMusicPattern::renderElasticSpaceGrid(LedPanel& panel, uint32_t elapsedMs
       const float x = (static_cast<int8_t>(bar) - 2) * 6.6f;
       const float impact = sinf(elapsedMs * 0.002f - x * 0.18f);
       const float displacement = impact * expf(-(x * x) / 150.0f) * 4.0f;
+      const uint8_t hue = static_cast<uint8_t>(
+          elasticHue_[strand] + bar * 7U + ((strand % 3U) == 0U ? 24U : 0U));
       drawSpatialPoint(panel, x, base + displacement,
-                       hueColor(static_cast<uint8_t>(paletteHue_ + strand * 5U),
-                                65 + strand * 12));
+                       hueColor(hue, 65 + strand * 12));
     }
   }
 }
