@@ -9,22 +9,66 @@ namespace {
 constexpr uint8_t allBars = (1U << LedConfig::barCount) - 1U;
 constexpr uint16_t centerPosition = (LedConfig::ledsPerBar - 1) / 2;
 
+// Fire / Energy tuning controls. These are deliberately grouped here so the
+// simulation can be tuned without changing the renderer structure.
+namespace FireParameters {
+constexpr uint16_t frameIntervalMs = 35;
+constexpr uint8_t cooling = 14;
+constexpr uint8_t flickerIntensity = 28;
+constexpr uint8_t baseHeat = 205;
+constexpr uint8_t baseVariation = 32;
+constexpr uint8_t sparkChancePercent = 8;
+constexpr uint8_t maxSparks = 8;
+constexpr uint16_t sparkLifetimeMs = 1150;
+constexpr uint8_t audioInfluencePercent = 24;
+}  // namespace FireParameters
+
 const char* const patternNames[newMusicPatternCount] = {
     "21 Double Helix",       "22 Gyroscope",            "23 Warp Tunnel",
-    "24 Bouncing Orb",       "25 Rotating Pinwheel",    "26 Terrain Flyover",
-    "27 Eclipse",            "28 Elastic Space Grid",   "29 Hyperspace Parallax",
-    "30 Hourglass Vortex",   "05 Breathing",            "06 Color Flow",
-    "07 Comet Trails",       "08 Radiating Sunrise",    "09 Scanner",
-    "10 Twinkle",            "11 Fire / Energy",        "12 Audio Echo",
-    "13 Bar Wave",           "14 Split Horizon",        "15 Falling Blocks",
-    "16 Negative Space",     "17 Orbit",                "18 Audio History Ribbon",
-    "19 Interference Lattice", "20 Mosaic Morph",
+    "24 Bouncing Orb",       "25 Rotating Pinwheel",    "26 Ocean Wave",
+    "28 Elastic Space Grid",
+    "05 Breathing",          "06 Color Flow",            "07 Comet Trails",
+    "08 Radiating Sunrise",  "09 Scanner",               "10 Twinkle",
+    "11 Fire / Energy",      "13 Bar Wave",              "15 Falling Blocks",
+    "16 Negative Space",     "17 Orbit",                  "19 Interference Lattice",
+    "20 Mosaic Morph",
 };
 
 uint8_t scaled(uint8_t value, uint8_t low, uint8_t high) {
   return static_cast<uint8_t>(low +
                               (static_cast<uint16_t>(value) * (high - low)) /
                                   255U);
+}
+
+CRGB fireColor(uint8_t heat) {
+  CRGB color;
+  if (heat < 48) {
+    // Cooler upper flame: keep the low end dark red rather than blue. Blue is
+    // reserved for the hottest base region below.
+    color = CRGB::blend(CRGB(18, 0, 0), CRGB(95, 0, 0),
+                        static_cast<uint8_t>((heat * 255U) / 48U));
+  } else if (heat < 120) {
+    color = CRGB::blend(CRGB(150, 0, 0), CRGB(255, 70, 0),
+                        static_cast<uint8_t>(((heat - 48U) * 255U) / 72U));
+  } else if (heat < 205) {
+    color = CRGB::blend(CRGB(255, 70, 0), CRGB(255, 205, 12),
+                        static_cast<uint8_t>(((heat - 120U) * 255U) / 85U));
+  } else if (heat < 235) {
+    // The hottest region transitions through white into blue-white at the
+    // base, so the blue sits beside the white-hot core rather than at the tip.
+    color = CRGB::blend(CRGB(255, 245, 205), CRGB(175, 225, 255),
+                        static_cast<uint8_t>(((heat - 205U) * 255U) / 30U));
+  } else {
+    color = CRGB::blend(CRGB(175, 225, 255), CRGB(50, 125, 255),
+                        static_cast<uint8_t>(((heat - 235U) * 255U) / 20U));
+  }
+
+  const uint8_t brightness = static_cast<uint8_t>(20U +
+                                                   (static_cast<uint16_t>(heat) *
+                                                    220U) /
+                                                       255U);
+  color.nscale8_video(brightness);
+  return color;
 }
 }  // namespace
 
@@ -45,12 +89,9 @@ void NewMusicPattern::begin(LedPanel&, const VisualContext& context) {
   randomState_ = 0x13579BDFU + static_cast<uint8_t>(id_) * 7919U;
   paletteHue_ = static_cast<uint8_t>(90 + randomByte(120));
   direction_ = randomByte(2);
-  historyHead_ = 0;
-
   for (uint16_t index = 0; index < LedConfig::ledCount; ++index) {
     state_[index] = 0;
   }
-  for (uint8_t index = 0; index < historyCount; ++index) history_[index] = 0;
   for (uint8_t index = 0; index < particleCount; ++index) {
     particleBornMs_[index] = 0;
     particlePosition_[index] = 0;
@@ -58,10 +99,25 @@ void NewMusicPattern::begin(LedPanel&, const VisualContext& context) {
     particleActive_[index] = 0;
   }
   for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-    blockStartedMs_[bar] = context.nowMs + bar * 250U;
-    blockSize_[bar] = static_cast<uint8_t>(3 + randomByte(6));
-    blockHue_[bar] = static_cast<uint8_t>(paletteHue_ + bar * 18U);
+    // Give each bar its own phase, speed, size, hue, and brightness so the
+    // blocks feel like a loose visual system instead of five synchronized
+    // copies of the same animation.
+    blockPeriodMs_[bar] = static_cast<uint16_t>(1200U + nextRandom() % 1701U);
+    blockStartedMs_[bar] = context.nowMs - nextRandom() % blockPeriodMs_[bar];
+    blockSize_[bar] = static_cast<uint8_t>(2U + randomByte(7));
+    blockHue_[bar] = static_cast<uint8_t>(paletteHue_ + bar * 18U +
+                                           randomByte(28));
+    blockBrightness_[bar] = static_cast<uint8_t>(135U + randomByte(86));
+    fireBaseHeat_[bar] = FireParameters::baseHeat;
+    negativeSpacePeriodMs_[bar] =
+        static_cast<uint16_t>(2800U + nextRandom() % 2201U);
   }
+
+  oceanPrimaryPeriodMs_ = static_cast<uint16_t>(2000U + nextRandom() % 3001U);
+  oceanSecondaryPeriodMs_ = static_cast<uint16_t>(4000U + nextRandom() % 6001U);
+  oceanWavelength_ = static_cast<uint8_t>(19U + nextRandom() % 28U);
+  oceanDirection_ = (nextRandom() & 1U) == 0U ? -1 : 1;
+  oceanDiagonalSlope_ = static_cast<int8_t>(nextRandom() % 7U) - 3;
 
   if (id_ == NewMusicPatternId::MosaicMorph) {
     for (uint8_t tile = 0; tile < LedConfig::ledCount / 6; ++tile) {
@@ -90,20 +146,11 @@ bool NewMusicPattern::update(LedPanel& panel, const VisualContext& context) {
     case NewMusicPatternId::RotatingPinwheel:
       renderRotatingPinwheel(panel, elapsedMs);
       break;
-    case NewMusicPatternId::TerrainFlyover:
-      renderTerrainFlyover(panel, elapsedMs);
-      break;
-    case NewMusicPatternId::Eclipse:
-      renderEclipse(panel, elapsedMs, context);
+    case NewMusicPatternId::OceanWave:
+      renderOceanWave(panel, elapsedMs, context);
       break;
     case NewMusicPatternId::ElasticSpaceGrid:
       renderElasticSpaceGrid(panel, elapsedMs);
-      break;
-    case NewMusicPatternId::HyperspaceParallax:
-      renderHyperspaceParallax(panel, elapsedMs);
-      break;
-    case NewMusicPatternId::HourglassVortex:
-      renderHourglassVortex(panel, elapsedMs);
       break;
     case NewMusicPatternId::Breathing:
       renderBreathing(panel, elapsedMs);
@@ -124,16 +171,10 @@ bool NewMusicPattern::update(LedPanel& panel, const VisualContext& context) {
       renderTwinkle(panel, context.nowMs);
       break;
     case NewMusicPatternId::FireEnergy:
-      renderFireEnergy(panel, context.nowMs);
-      break;
-    case NewMusicPatternId::AudioEcho:
-      renderAudioEcho(panel, context.nowMs, context);
+      renderFireEnergy(panel, context.nowMs, context);
       break;
     case NewMusicPatternId::BarWave:
       renderBarWave(panel, elapsedMs);
-      break;
-    case NewMusicPatternId::SplitHorizon:
-      renderSplitHorizon(panel, elapsedMs, context);
       break;
     case NewMusicPatternId::FallingBlocks:
       renderFallingBlocks(panel, context.nowMs);
@@ -143,9 +184,6 @@ bool NewMusicPattern::update(LedPanel& panel, const VisualContext& context) {
       break;
     case NewMusicPatternId::Orbit:
       renderOrbit(panel, elapsedMs);
-      break;
-    case NewMusicPatternId::AudioHistoryRibbon:
-      renderAudioHistoryRibbon(panel, context.nowMs, context);
       break;
     case NewMusicPatternId::InterferenceLattice:
       renderInterferenceLattice(panel, elapsedMs);
@@ -277,75 +315,121 @@ void NewMusicPattern::renderRotatingPinwheel(LedPanel& panel, uint32_t elapsedMs
   }
 }
 
-void NewMusicPattern::renderTerrainFlyover(LedPanel& panel, uint32_t elapsedMs) {
+void NewMusicPattern::renderOceanWave(LedPanel& panel, uint32_t elapsedMs,
+                                       const VisualContext& context) {
+  constexpr float twoPi = 6.28318531f;
+  constexpr float pi = 3.14159265f;
+
+  // Horizontal coordinates are expressed in vertical-LED units. One bar is
+  // about 6.6 vertical LED pitches away from the next, matching the panel's
+  // approximately 17 x 38 inch physical aspect ratio.
+  const float audioLevel = constrain(context.audio.level, 0.0f, 1.0f);
+  const float audioInfluence = audioLevel * 0.40f;
+  const uint8_t oceanHue = static_cast<uint8_t>(150U + (paletteHue_ % 18U));
+  const float travelSpan = 40.0f;
+  const float travelSpeed = 1.0f + audioInfluence * 0.22f;
+  const float secondaryPhase =
+      elapsedMs * twoPi / oceanSecondaryPeriodMs_ *
+      (1.0f + audioInfluence * 0.12f);
+
+  // Draw distant swells first. The nearer layers are drawn afterward and
+  // overwrite their lower water, creating the occlusion of a real wave face.
   for (int8_t layer = 4; layer >= 0; --layer) {
-    const float travel = elapsedMs * 0.002f + layer * 1.35f;
-    const uint8_t hue = static_cast<uint8_t>(paletteHue_ + layer * 12U);
+    const float depth = static_cast<float>(4 - layer) / 4.0f;
+    float travel = fmodf(
+        static_cast<float>(oceanDirection_) *
+            (elapsedMs / static_cast<float>(oceanPrimaryPeriodMs_)) *
+            travelSpan * travelSpeed + layer * 6.5f,
+        travelSpan);
+    if (travel < 0.0f) travel += travelSpan;
+    const float crestCenter = travel - travelSpan * 0.5f;
+    const float growth = sinf((travel / travelSpan) * pi);
+    const float swellPhase = secondaryPhase * 0.58f + layer * 1.37f;
+    const float waveHeight = (5.5f + depth * 1.5f + audioInfluence * 3.0f) *
+                             (0.42f + growth * 0.58f);
+    const float backWidth = static_cast<float>(oceanWavelength_) *
+                            (0.70f + depth * 0.08f);
+    const float frontWidth = static_cast<float>(oceanWavelength_) *
+                             (0.16f + depth * 0.025f);
+    const float baseHeight = 18.0f + layer * 4.0f;
+    const uint8_t bodyBrightness = static_cast<uint8_t>(
+        42.0f + depth * 34.0f + growth * 14.0f);
+
     for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-      const float ridge = sinf(travel + bar * 0.85f) * 4.0f +
-                          sinf(travel * 0.47f + bar * 1.7f) * 2.0f;
-      const int16_t horizon = 34 + layer * 4 + static_cast<int16_t>(ridge);
-      const uint8_t brightness = static_cast<uint8_t>(40 + (4 - layer) * 25);
-      if (horizon < static_cast<int16_t>(LedConfig::ledsPerBar)) {
-        drawBarRange(panel, bar, static_cast<uint16_t>(max<int16_t>(0, horizon)),
-                     LedConfig::ledsPerBar, hueColor(hue, brightness));
+      const float x = (static_cast<int8_t>(bar) - 2) * 6.6f;
+      const float direction = static_cast<float>(oceanDirection_);
+      const float distance = (x - crestCenter) * direction;
+
+      // The rear shoulder rises gradually. The front face then drops sharply,
+      // while the small exponential lip creates the curl before breaking.
+      float profile = 0.0f;
+      if (distance > -backWidth && distance <= 0.0f) {
+        const float t = (distance + backWidth) / backWidth;
+        const float smooth = t * t * (3.0f - 2.0f * t);
+        profile = powf(smooth, 1.25f);
+      } else if (distance > 0.0f && distance < frontWidth) {
+        const float t = distance / frontWidth;
+        profile = 1.0f - sqrtf(t);
       }
-    }
-  }
-}
 
-void NewMusicPattern::renderEclipse(LedPanel& panel, uint32_t elapsedMs,
-                                     const VisualContext& context) {
-  // Reuse the eclipse's broad, focal rendering style as an eye: a bright
-  // almond-shaped sclera with an iris and pupil that smoothly look around.
-  const float eyeX = 0.0f;
-  const float eyeY = 29.5f;
-  const float eyeHalfWidth = 15.0f;
-  const float eyeHalfHeight = 16.0f;
-  const float lookPhase = elapsedMs * 0.00072f;
-  const float irisX = eyeX + sinf(lookPhase * 0.73f) * 5.0f;
-  const float irisY = eyeY + sinf(lookPhase * 1.11f + 1.0f) * 5.5f;
-  const float audioBoost = context.audio.level * 40.0f;
+      const float curlWidth = frontWidth * 0.24f;
+      const float curlCenter = frontWidth * 0.20f;
+      const float curlDistance = (distance - curlCenter) / curlWidth;
+      const float curl = expf(-(curlDistance * curlDistance)) * 0.24f;
+      profile += curl;
 
-  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-    const float x = (static_cast<int8_t>(bar) - 2) * 6.6f;
-    for (uint16_t row = 0; row < LedConfig::ledsPerBar; ++row) {
-      const float y = static_cast<float>(row);
-      const float normalizedX = (x - eyeX) / eyeHalfWidth;
-      if (fabsf(normalizedX) > 1.0f) continue;
-      const float verticalLimit =
-          eyeHalfHeight * sqrtf(1.0f - normalizedX * normalizedX);
-      const float verticalDistance = fabsf(y - eyeY);
-      if (verticalDistance > verticalLimit) continue;
+      const float slowSwell =
+          sinf(x * 0.105f + swellPhase) * (1.2f + depth * 0.6f) +
+          sinf(x * 0.19f - swellPhase * 0.47f + layer) * 0.7f;
+      const int16_t surface = static_cast<int16_t>(constrain(
+          baseHeight + slowSwell + profile * waveHeight, 2.0f, 57.0f));
 
-      const float edgeFactor = 1.0f - verticalDistance / verticalLimit;
-      const uint8_t brightness = static_cast<uint8_t>(
-          constrain(95.0f + edgeFactor * 105.0f + audioBoost, 20.0f, 220.0f));
-      CRGB sclera(255, 245, 215);
-      sclera.nscale8_video(brightness);
+      const uint8_t bodyHue = static_cast<uint8_t>(
+          oceanHue - static_cast<uint8_t>(constrain(profile * 24.0f, 0.0f,
+                                                    24.0f)) +
+          layer * 2U);
+      drawBarRange(panel, bar, 0, static_cast<uint16_t>(surface),
+                   hueColor(bodyHue, bodyBrightness));
 
-      const float irisDx = x - irisX;
-      const float irisDy = y - irisY;
-      const float irisDistance = sqrtf(irisDx * irisDx + irisDy * irisDy);
-      if (irisDistance < 5.8f) {
-        const float pupilDx = x - (irisX + 0.6f);
-        const float pupilDy = y - (irisY - 0.5f);
-        const float pupilDistance = sqrtf(pupilDx * pupilDx + pupilDy * pupilDy);
-        if (pupilDistance < 2.5f) {
-          panel.setBarPixel(bar, row, CRGB(8, 8, 12));
-        } else {
-          panel.setBarPixel(
-              bar, row,
-              hueColor(static_cast<uint8_t>(paletteHue_ + 125), 215));
+      // Shade the upper face from deep blue through turquoise/cyan as it
+      // turns toward the viewer.
+      const uint8_t shoulderRows = 5;
+      const uint16_t shoulderStart = surface > shoulderRows
+                                         ? static_cast<uint16_t>(surface - shoulderRows)
+                                         : 0;
+      for (uint16_t row = shoulderStart; row < static_cast<uint16_t>(surface);
+           ++row) {
+        const float shoulder =
+            static_cast<float>(row - shoulderStart) / shoulderRows;
+        const uint8_t shoulderHue = static_cast<uint8_t>(
+            oceanHue - static_cast<uint8_t>(shoulder * 20.0f) + layer * 2U);
+        panel.setBarPixel(
+            bar, row,
+            hueColor(shoulderHue,
+                     static_cast<uint8_t>(bodyBrightness + shoulder * 42.0f)));
+      }
+
+      // Foam is concentrated on the steep front and curl, not spread across
+      // every crest. This keeps white-hot pixels scarce and readable.
+      float foam = 0.0f;
+      if (distance > 0.0f && distance < frontWidth * 0.78f) {
+        const float foamPosition = distance / (frontWidth * 0.78f);
+        foam = (1.0f - fabsf(foamPosition - 0.25f) / 0.75f) * growth;
+        foam = constrain(foam, 0.0f, 1.0f);
+      }
+      if (foam > 0.08f) {
+        const uint8_t foamRows = static_cast<uint8_t>(1U + foam * 3.0f);
+        for (uint8_t offset = 0; offset < foamRows; ++offset) {
+          const int16_t foamRow = surface + offset;
+          if (foamRow >= static_cast<int16_t>(LedConfig::ledsPerBar)) continue;
+          CRGB foamColor = CRGB(180, 235, 255);
+          foamColor.nscale8_video(static_cast<uint8_t>(80.0f + foam * 150.0f));
+          panel.blendBarPixelByMaximum(bar, static_cast<uint16_t>(foamRow),
+                                       foamColor);
         }
-      } else {
-        panel.setBarPixel(bar, row, sclera);
       }
     }
   }
-
-  // A small catchlight keeps the pupil readable while it moves.
-  drawSpatialPoint(panel, irisX - 1.2f, irisY - 1.4f, CRGB(255, 255, 255));
 }
 
 void NewMusicPattern::renderElasticSpaceGrid(LedPanel& panel, uint32_t elapsedMs) {
@@ -359,42 +443,6 @@ void NewMusicPattern::renderElasticSpaceGrid(LedPanel& panel, uint32_t elapsedMs
                        hueColor(static_cast<uint8_t>(paletteHue_ + strand * 5U),
                                 65 + strand * 12));
     }
-  }
-}
-
-void NewMusicPattern::renderHyperspaceParallax(LedPanel& panel,
-                                                uint32_t elapsedMs) {
-  for (uint8_t star = 0; star < 12; ++star) {
-    const float progress = fmodf(elapsedMs * 0.00022f + star * 0.083f, 1.0f);
-    const float depth = 0.16f + progress * 1.25f;
-    const float worldX = (static_cast<int16_t>((star * 47U) % 19U) - 9) * 2.0f;
-    const float worldY = (static_cast<int16_t>((star * 31U) % 23U) - 11) * 2.0f;
-    const float x = worldX * depth;
-    const float y = 29.5f + worldY * depth;
-    const uint8_t brightness = static_cast<uint8_t>(35 + progress * 190.0f);
-    drawSpatialPoint(panel, x, y,
-                     hueColor(static_cast<uint8_t>(paletteHue_ + star * 7U),
-                              brightness));
-    if (progress > 0.25f) {
-      drawSpatialPoint(panel, x * 0.92f, 29.5f + (y - 29.5f) * 0.92f,
-                       hueColor(static_cast<uint8_t>(paletteHue_ + star * 7U),
-                                brightness / 3));
-    }
-  }
-}
-
-void NewMusicPattern::renderHourglassVortex(LedPanel& panel, uint32_t elapsedMs) {
-  for (uint8_t particle = 0; particle < 18; ++particle) {
-    const float phase = fmodf(elapsedMs * 0.0008f + particle * 0.055f, 1.0f);
-    const float y = phase * 59.0f;
-    const float normalized = fabsf(y - 29.5f) / 29.5f;
-    const float radius = 1.8f + normalized * 9.5f;
-    const float angle = elapsedMs * 0.002f + particle * 0.75f + normalized * 4.0f;
-    const float x = cosf(angle) * radius;
-    const uint8_t brightness = static_cast<uint8_t>(75 + normalized * 130.0f);
-    drawSpatialPoint(panel, x, y,
-                     hueColor(static_cast<uint8_t>(paletteHue_ + particle * 4U),
-                              brightness));
   }
 }
 
@@ -524,46 +572,138 @@ void NewMusicPattern::renderTwinkle(LedPanel& panel, uint32_t nowMs) {
   }
 }
 
-void NewMusicPattern::renderFireEnergy(LedPanel& panel, uint32_t nowMs) {
-  if (nowMs - lastStepMs_ >= 40) {
-    lastStepMs_ = nowMs;
-    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-      const uint16_t base = bar * LedConfig::ledsPerBar;
-      for (int16_t position = LedConfig::ledsPerBar - 1; position >= 1;
-           --position) {
-        const uint8_t below = state_[base + position - 1];
-        const uint8_t current = state_[base + position];
-        state_[base + position] =
-            below > current ? below - 1 : current > 2 ? current - 2 : 0;
+void NewMusicPattern::renderFireEnergy(LedPanel& panel, uint32_t nowMs,
+                                        const VisualContext& context) {
+  if (nowMs - lastStepMs_ >= FireParameters::frameIntervalMs) {
+    const uint8_t steps = static_cast<uint8_t>(min<uint32_t>(
+        (nowMs - lastStepMs_) / FireParameters::frameIntervalMs, 4U));
+    lastStepMs_ += static_cast<uint32_t>(steps) *
+                   FireParameters::frameIntervalMs;
+
+    for (uint8_t step = 0; step < steps; ++step) {
+      const uint8_t audioLift = static_cast<uint8_t>(
+          constrain(context.audio.level * FireParameters::audioInfluencePercent,
+                    0.0f, static_cast<float>(FireParameters::audioInfluencePercent)));
+      const int8_t sharedFlicker = static_cast<int8_t>(
+          randomByte(FireParameters::flickerIntensity + 1)) -
+          FireParameters::flickerIntensity / 2;
+
+      // Cool each cell independently. The later diffusion step softens this
+      // into organic flicker instead of synchronized blinking.
+      for (uint16_t index = 0; index < LedConfig::ledCount; ++index) {
+        const uint8_t cooling = randomByte(FireParameters::cooling + 1);
+        state_[index] = state_[index] > cooling ? state_[index] - cooling : 0;
       }
-      state_[base] = static_cast<uint8_t>(170 + randomByte(86));
+
+      for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+        const uint16_t base = bar * LedConfig::ledsPerBar;
+        const uint8_t left = fireBaseHeat_[(bar + LedConfig::barCount - 1) %
+                                           LedConfig::barCount];
+        const uint8_t right = fireBaseHeat_[(bar + 1) % LedConfig::barCount];
+        const uint8_t neighborHeat = static_cast<uint8_t>(
+            (static_cast<uint16_t>(left) + right) / 2U);
+        const int16_t localVariation = static_cast<int16_t>(
+            randomByte(FireParameters::baseVariation + 1)) -
+            FireParameters::baseVariation / 2;
+        int16_t target = FireParameters::baseHeat + audioLift + sharedFlicker +
+                         localVariation;
+        target = (target * 3 + neighborHeat) / 4;
+        target = constrain(target, 125, 255);
+        fireBaseHeat_[bar] = static_cast<uint8_t>(
+            (static_cast<uint16_t>(fireBaseHeat_[bar]) * 3U + target) / 4U);
+
+        // Heat rises from row zero. A weighted lower-neighbour average gives
+        // each bar curved tongues instead of a flat moving color band.
+        for (int16_t position = LedConfig::ledsPerBar - 1; position >= 2;
+             --position) {
+          const uint8_t lower = state_[base + position - 1];
+          const uint8_t lowerLower = state_[base + position - 2];
+          state_[base + position] = static_cast<uint8_t>(
+              (static_cast<uint16_t>(lower) * 3U + lowerLower) / 4U);
+        }
+        state_[base + 1] = static_cast<uint8_t>(
+            (static_cast<uint16_t>(state_[base]) + state_[base + 1] * 2U) /
+            3U);
+        state_[base] = fireBaseHeat_[bar];
+      }
+
+      // Reuse the existing bounded particle slots for rising embers.
+      uint8_t activeSparks = 0;
+      for (uint8_t spark = 0; spark < particleCount; ++spark) {
+        if (particleActive_[spark]) ++activeSparks;
+      }
+      if (activeSparks < FireParameters::maxSparks &&
+          randomByte(100) < FireParameters::sparkChancePercent) {
+        for (uint8_t spark = 0; spark < particleCount; ++spark) {
+          if (particleActive_[spark]) continue;
+          const uint8_t bar = randomByte(LedConfig::barCount);
+          const uint8_t row = static_cast<uint8_t>(
+              12U + randomByte(LedConfig::ledsPerBar > 36
+                                    ? LedConfig::ledsPerBar - 36
+                                    : 1));
+          particleActive_[spark] = 1;
+          particleBornMs_[spark] = nowMs;
+          particlePosition_[spark] =
+              static_cast<uint16_t>(bar) * LedConfig::ledsPerBar + row;
+          particleHue_[spark] = static_cast<uint8_t>(220U + randomByte(24));
+          break;
+        }
+      }
+
+      for (uint8_t spark = 0; spark < particleCount; ++spark) {
+        if (!particleActive_[spark]) continue;
+        const uint8_t bar = particlePosition_[spark] / LedConfig::ledsPerBar;
+        uint8_t row = particlePosition_[spark] % LedConfig::ledsPerBar;
+        if (bar >= LedConfig::barCount || row >= LedConfig::ledsPerBar - 1 ||
+            nowMs - particleBornMs_[spark] >= FireParameters::sparkLifetimeMs) {
+          particleActive_[spark] = 0;
+          continue;
+        }
+        row = static_cast<uint8_t>(row + 1U + randomByte(2));
+        if (row >= LedConfig::ledsPerBar) {
+          particleActive_[spark] = 0;
+          continue;
+        }
+        particlePosition_[spark] =
+            static_cast<uint16_t>(bar) * LedConfig::ledsPerBar + row;
+      }
     }
   }
+
   for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
     const uint16_t base = bar * LedConfig::ledsPerBar;
     for (uint16_t position = 0; position < LedConfig::ledsPerBar; ++position) {
-      const uint8_t heat = state_[base + position];
-      panel.setBarPixel(bar, position,
-                        hueColor(static_cast<uint8_t>(paletteHue_ - heat / 3),
-                                 scaled(heat, 15, 220)));
+      CRGB color = fireColor(state_[base + position]);
+
+      // Extend the blue-hot base above row zero so it remains visible behind
+      // the panel housing. The blue fades upward into the existing white,
+      // yellow, and orange flame instead of occupying the whole lower third.
+      if (position < 6U) {
+        const uint8_t baseBlend = static_cast<uint8_t>(
+            235U - position * 38U);
+        color = CRGB::blend(color, CRGB(35, 145, 255), baseBlend);
+      }
+      panel.setBarPixel(bar, position, color);
     }
   }
-}
 
-void NewMusicPattern::renderAudioEcho(LedPanel& panel, uint32_t nowMs,
-                                       const VisualContext& context) {
-  if (nowMs - lastStepMs_ >= 20) {
-    const uint8_t steps = static_cast<uint8_t>((nowMs - lastStepMs_) / 20U);
-    lastStepMs_ += static_cast<uint32_t>(steps) * 20U;
-    historyHead_ = static_cast<uint8_t>((historyHead_ + steps) % historyCount);
-    history_[historyHead_] = static_cast<uint8_t>(constrain(
-        static_cast<int>(context.audio.level * 255.0f), 0, 255));
-  }
-  const uint8_t levels[] = {historyValue(0), historyValue(5), historyValue(10)};
-  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-    const uint8_t level = levels[bar == 2 ? 0 : (bar == 1 || bar == 3 ? 1 : 2)];
-    const uint16_t height = (static_cast<uint16_t>(level) * LedConfig::ledsPerBar) / 255U;
-    drawBarRange(panel, bar, 0, height, hueColor(paletteHue_, 190));
+  for (uint8_t spark = 0; spark < particleCount; ++spark) {
+    if (!particleActive_[spark]) continue;
+    const uint32_t age = nowMs - particleBornMs_[spark];
+    const uint8_t fade = age < 180U
+                             ? static_cast<uint8_t>((age * 255U) / 180U)
+                             : static_cast<uint8_t>(
+                                   ((FireParameters::sparkLifetimeMs -
+                                     min<uint32_t>(age,
+                                                  FireParameters::sparkLifetimeMs)) *
+                                    255U) /
+                                   (FireParameters::sparkLifetimeMs - 180U));
+    const uint8_t bar = particlePosition_[spark] / LedConfig::ledsPerBar;
+    const uint16_t row = particlePosition_[spark] % LedConfig::ledsPerBar;
+    CRGB ember = fireColor(static_cast<uint8_t>(210U -
+                                                 min<uint32_t>(age / 8U, 150U)));
+    ember.nscale8_video(static_cast<uint8_t>(35U + (fade * 190U) / 255U));
+    panel.blendBarPixelByMaximum(bar, row, ember);
   }
 }
 
@@ -576,46 +716,38 @@ void NewMusicPattern::renderBarWave(LedPanel& panel, uint32_t elapsedMs) {
   }
 }
 
-void NewMusicPattern::renderSplitHorizon(LedPanel& panel, uint32_t elapsedMs,
-                                          const VisualContext& context) {
-  const int16_t audioShift = static_cast<int16_t>(context.audio.level * 10.0f);
-  const int16_t waveShift =
-      (static_cast<int16_t>(sin8(elapsedMs / 35U)) - 128) / 10;
-  const int16_t unclampedHorizon = 30 + waveShift + audioShift;
-  const int16_t horizon = unclampedHorizon < 10
-                              ? 10
-                              : unclampedHorizon > 50 ? 50 : unclampedHorizon;
-  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-    for (uint16_t position = 0; position < LedConfig::ledsPerBar; ++position) {
-      const bool upper = position > static_cast<uint16_t>(horizon + 3);
-      const bool lower = position + 3 < static_cast<uint16_t>(horizon);
-      const uint8_t blend = lower || upper ? 0 : 128;
-      CRGB color = upper ? hueColor(paletteHue_, 130)
-                         : hueColor(static_cast<uint8_t>(paletteHue_ + 105), 130);
-      if (blend != 0) color = CRGB::blend(color, CRGB::White, blend);
-      panel.setBarPixel(bar, position, color);
-    }
-  }
-}
-
 void NewMusicPattern::renderFallingBlocks(LedPanel& panel, uint32_t nowMs) {
   for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
     const uint32_t age = nowMs - blockStartedMs_[bar];
-    const uint16_t position = static_cast<uint16_t>(
-        (age % 1800U) * (LedConfig::ledsPerBar + blockSize_[bar]) / 1800U);
+    const uint16_t period = blockPeriodMs_[bar];
+    const uint16_t travel = static_cast<uint16_t>(
+        (age % period) * (LedConfig::ledsPerBar + blockSize_[bar]) / period);
+    // Row zero is the physical bottom of a bar. Start above the visible top
+    // and decrease toward row zero so the blocks fall downward.
+    const int16_t head = static_cast<int16_t>(LedConfig::ledsPerBar) +
+                         blockSize_[bar] - 1 - travel;
     for (uint8_t offset = 0; offset < blockSize_[bar]; ++offset) {
-      if (position < offset || position - offset >= LedConfig::ledsPerBar) continue;
-      panel.setBarPixel(bar, position - offset,
-                        hueColor(blockHue_[bar], 180));
+      const int16_t position = head + offset;
+      if (position < 0 || position >= static_cast<int16_t>(LedConfig::ledsPerBar)) {
+        continue;
+      }
+      const uint8_t tailFade = static_cast<uint8_t>(offset * 22U);
+      const uint8_t brightness = blockBrightness_[bar] > tailFade
+                                     ? blockBrightness_[bar] - tailFade
+                                     : 20U;
+      panel.setBarPixel(
+          bar, static_cast<uint16_t>(position),
+          hueColor(static_cast<uint8_t>(blockHue_[bar] + offset * 3U),
+                   brightness));
     }
   }
 }
 
 void NewMusicPattern::renderNegativeSpace(LedPanel& panel, uint32_t elapsedMs) {
-  const uint16_t travel = 3600;
-  const uint16_t gapCenter = static_cast<uint16_t>(
-      ((elapsedMs % travel) * (LedConfig::ledsPerBar - 1)) / travel);
   for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+    const uint16_t travel = negativeSpacePeriodMs_[bar];
+    const uint16_t gapCenter = static_cast<uint16_t>(
+        ((elapsedMs % travel) * (LedConfig::ledsPerBar - 1)) / travel);
     panel.fillBar(bar, hueColor(paletteHue_, 95));
     const int16_t offset = (static_cast<int16_t>(bar) - 2) * 3;
     for (int16_t gap = -7; gap <= 7; ++gap) {
@@ -639,28 +771,6 @@ void NewMusicPattern::renderOrbit(LedPanel& panel, uint32_t elapsedMs) {
       drawPerimeterPixel(panel, path,
                          hueColor(static_cast<uint8_t>(paletteHue_ + packet * 35U),
                                   static_cast<uint8_t>(210 - tail * 10U)));
-    }
-  }
-}
-
-void NewMusicPattern::renderAudioHistoryRibbon(LedPanel& panel, uint32_t nowMs,
-                                                const VisualContext& context) {
-  if (nowMs - lastStepMs_ >= 60) {
-    const uint8_t steps = static_cast<uint8_t>((nowMs - lastStepMs_) / 60U);
-    lastStepMs_ += static_cast<uint32_t>(steps) * 60U;
-    historyHead_ = static_cast<uint8_t>((historyHead_ + steps) % historyCount);
-    history_[historyHead_] = static_cast<uint8_t>(constrain(
-        static_cast<int>(context.audio.level * 255.0f), 0, 255));
-  }
-  for (uint16_t position = 0; position < LedConfig::ledsPerBar; ++position) {
-    const uint8_t level = history_[(historyHead_ + historyCount - position) % historyCount];
-    const uint8_t litBars = static_cast<uint8_t>(1 + (level * 4U) / 256U);
-    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-      if (bar < litBars || bar == 2) {
-        panel.setBarPixel(bar, position,
-                          hueColor(static_cast<uint8_t>(paletteHue_ + level / 3U),
-                                   scaled(level, 25, 200)));
-      }
     }
   }
 }
@@ -689,9 +799,11 @@ void NewMusicPattern::renderMosaicMorph(LedPanel& panel, uint32_t elapsedMs) {
     for (uint8_t tile = 0; tile < LedConfig::ledsPerBar / tileHeight; ++tile) {
       const uint8_t tileIndex = bar * (LedConfig::ledsPerBar / tileHeight) + tile;
       const uint8_t firstHue = state_[tileIndex];
-      const uint8_t secondHue = static_cast<uint8_t>(firstHue + 45U);
-      const CRGB first = hueColor(firstHue, 120);
-      const CRGB second = hueColor(secondHue, 120);
+      // Keep the morph smooth, but make the two ends of each tile visibly
+      // distinct instead of blending between neighboring hues.
+      const uint8_t secondHue = static_cast<uint8_t>(firstHue + 96U);
+      const CRGB first = hueColor(firstHue, 100);
+      const CRGB second = hueColor(secondHue, 210);
       const CRGB color = CRGB::blend(first, second, blend);
       drawBarRange(panel, bar, tile * tileHeight,
                    static_cast<uint16_t>(tile * tileHeight + tileHeight), color);
@@ -755,8 +867,4 @@ void NewMusicPattern::drawPerimeterPixel(LedPanel& panel, uint16_t index,
   const uint8_t bar = index / LedConfig::ledsPerBar;
   const uint16_t position = index % LedConfig::ledsPerBar;
   if (bar < LedConfig::barCount) panel.blendBarPixelByMaximum(bar, position, color);
-}
-
-uint8_t NewMusicPattern::historyValue(uint8_t delay) const {
-  return history_[(historyHead_ + historyCount - delay) % historyCount];
 }

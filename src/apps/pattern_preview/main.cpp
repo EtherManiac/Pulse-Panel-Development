@@ -14,6 +14,11 @@
 
 namespace {
 constexpr uint8_t defaultPatternIndex = 0;
+constexpr uint8_t catalogueNumbers[newMusicPatternCount] = {
+    21, 22, 23, 24, 25, 26, 28,
+    5,  6,  7,  8,  9,  10, 11,
+    13, 15, 16, 17, 19, 20,
+};
 
 AudioPlayer audio;
 ShuffledTrackPlayer music;
@@ -50,10 +55,8 @@ void selectPattern(uint8_t index, uint32_t nowMs) {
   panel.clear();
   pattern.begin(panel, context);
   panel.showIfDirty();
-  const uint8_t catalogueNumber =
-      selected < 10 ? static_cast<uint8_t>(selected + 21)
-                    : static_cast<uint8_t>(selected - 10 + 5);
-  Serial.print(F("Preview pattern: "));
+  const uint8_t catalogueNumber = catalogueNumbers[selected];
+  Serial.print(F("Visual currently showing: "));
   Serial.print(catalogueNumber);
   Serial.print(F(" - "));
   Serial.println(newMusicPatternName(static_cast<NewMusicPatternId>(selected)));
