@@ -159,15 +159,51 @@ void EventOnlyApp::begin(AppContext& context) {
   context.audio.stop();
   context.panel.clear();
   context.panel.clearBarOverlays();
+  const VisualContext visualContext{context.nowMs, context.audioState,
+                                    context.controlState};
+  events_.begin(context.panel, visualContext);
   context.panel.show();
+  Serial.println(F("Event Mode entered"));
+  logSelection(F("Event selected: "));
 }
 
 void EventOnlyApp::update(AppContext& context) {
-  updateEventOverlay(context);
+  if (context.buttons.changed(ControlButton::Previous) &&
+      context.buttons.pressed(ControlButton::Previous)) {
+    events_.cancel(context.panel);
+    events_.selectPrevious();
+    logSelection(F("Event selected: "));
+  }
+  if (context.buttons.changed(ControlButton::Next) &&
+      context.buttons.pressed(ControlButton::Next)) {
+    events_.cancel(context.panel);
+    events_.selectNext();
+    logSelection(F("Event selected: "));
+  }
+  if (context.buttons.changed(ControlButton::Event) &&
+      context.buttons.pressed(ControlButton::Event)) {
+    const VisualContext visualContext{context.nowMs, context.audioState,
+                                      context.controlState};
+    events_.trigger(context.panel, visualContext);
+    Serial.print(F("Event started: "));
+    Serial.println(eventPatternName(events_.selected()));
+  }
+
+  const VisualContext visualContext{context.nowMs, context.audioState,
+                                    context.controlState};
+  if (events_.update(context.panel, visualContext)) {
+    Serial.print(F("Event complete: "));
+    Serial.println(eventPatternName(events_.selected()));
+  }
   context.panel.showIfDirty();
 }
 
 void EventOnlyApp::stop(AppContext& context) { stopCommon(context); }
+
+void EventOnlyApp::logSelection(const __FlashStringHelper* prefix) const {
+  Serial.print(prefix);
+  Serial.println(eventPatternName(events_.selected()));
+}
 
 void GuitarHeroApp::begin(AppContext& context) {
   context.panel.clear();
