@@ -33,7 +33,8 @@ const char* newMusicPatternName(NewMusicPatternId id);
 
 // One reusable preview object owns the bounded state for the selected pattern.
 // This keeps the preview firmware's RAM use close to the cost of its most
-// stateful candidate instead of allocating state for all 16 at once.
+// stateful candidate instead of allocating state for every catalogue entry at
+// once.
 class NewMusicPattern final : public Pattern {
  public:
   explicit NewMusicPattern(NewMusicPatternId id = NewMusicPatternId::Breathing);

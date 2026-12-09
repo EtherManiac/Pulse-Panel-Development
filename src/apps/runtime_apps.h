@@ -1,6 +1,8 @@
 #pragma once
 
+#include "apps/pattern_preview/new_music_patterns.h"
 #include "audio/shuffled_track_player.h"
+#include "patterns/legacy_bar_mix_pattern.h"
 #include "patterns/triggered_pulse_pattern.h"
 #include "playlists/playlist_player.h"
 #include "runtime/app.h"
@@ -17,7 +19,7 @@ class EqualizerEventApp final : public App {
   ShuffledTrackPlayer tracks_;
 };
 
-// App 2: the existing animated playlist plus Event overlay.
+// App 2: the complete visual pattern playlist plus Event overlay.
 class PlaylistEventApp final : public App {
  public:
   void begin(AppContext& context) override;
@@ -25,8 +27,20 @@ class PlaylistEventApp final : public App {
   void stop(AppContext& context) override;
 
  private:
-  PlaylistPlayer visuals_;
+  static constexpr uint32_t patternDurationMs = 18000;
+  static constexpr uint8_t maximumVisualWeight = 20;
+  static constexpr uint8_t playlistVisualCount = newMusicPatternCount + 1;
+
+  void beginVisualPattern(AppContext& context, uint8_t index);
+  void resetVisualSelection();
+  uint8_t chooseNextVisualPattern();
+
+  NewMusicPattern visuals_;
+  LegacyBarMixPattern legacyVisual_;
   ShuffledTrackPlayer tracks_;
+  uint8_t visualPatternIndex_ = 0;
+  uint8_t visualPickWeights_[playlistVisualCount] = {};
+  uint32_t visualPatternStartedMs_ = 0;
 };
 
 // App 3: intentionally small hook for the future Event-only behavior.

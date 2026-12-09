@@ -86,7 +86,10 @@ NewMusicPatternId NewMusicPattern::id() const { return id_; }
 void NewMusicPattern::begin(LedPanel&, const VisualContext& context) {
   startedMs_ = context.nowMs;
   lastStepMs_ = context.nowMs;
-  randomState_ = 0x13579BDFU + static_cast<uint8_t>(id_) * 7919U;
+  // Keep each activation coherent, but allow parameterized patterns to take
+  // on a fresh palette/pace when the playlist returns to them.
+  randomState_ = (0x13579BDFU + static_cast<uint8_t>(id_) * 7919U) ^
+                 (context.nowMs * 2654435761UL);
   paletteHue_ = static_cast<uint8_t>(90 + randomByte(120));
   direction_ = randomByte(2);
   for (uint16_t index = 0; index < LedConfig::ledCount; ++index) {

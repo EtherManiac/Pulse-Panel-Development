@@ -6,7 +6,6 @@
 #include "config/led_config.h"
 #include "config/pin_config.h"
 #include "playlists/audio_meter_playlist.h"
-#include "playlists/legacy_demo_playlist.h"
 
 namespace {
 constexpr ControlButton gameplayButtons[] = {
@@ -74,11 +73,66 @@ void EqualizerEventApp::update(AppContext& context) {
 
 void EqualizerEventApp::stop(AppContext& context) { stopCommon(context); }
 
-void PlaylistEventApp::begin(AppContext& context) {
-  context.panel.clear();
+void PlaylistEventApp::resetVisualSelection() {
+  for (uint8_t index = 0; index < playlistVisualCount; ++index) {
+    visualPickWeights_[index] = 1;
+  }
+  visualPatternIndex_ = playlistVisualCount;
+}
+
+uint8_t PlaylistEventApp::chooseNextVisualPattern() {
+  uint16_t totalWeight = 0;
+  for (uint8_t index = 0; index < playlistVisualCount; ++index) {
+    if (index != visualPatternIndex_) totalWeight += visualPickWeights_[index];
+  }
+
+  if (totalWeight == 0) return 0;
+
+  uint16_t roll = static_cast<uint16_t>(random(totalWeight));
+  uint8_t selected = 0;
+  for (uint8_t index = 0; index < playlistVisualCount; ++index) {
+    if (index == visualPatternIndex_) continue;
+    const uint8_t weight = visualPickWeights_[index];
+    if (roll < weight) {
+      selected = index;
+      break;
+    }
+    roll -= weight;
+  }
+
+  // The selected visual becomes least likely immediately after being shown.
+  // Every visual not selected gains weight, so its chance rises each time it
+  // is skipped. This favors variety without making the order deterministic.
+  for (uint8_t index = 0; index < playlistVisualCount; ++index) {
+    if (index == selected) {
+      visualPickWeights_[index] = 1;
+    } else if (visualPickWeights_[index] < maximumVisualWeight) {
+      ++visualPickWeights_[index];
+    }
+  }
+  return selected;
+}
+
+void PlaylistEventApp::beginVisualPattern(AppContext& context, uint8_t index) {
+  visualPatternIndex_ = index % playlistVisualCount;
+  visualPatternStartedMs_ = context.nowMs;
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
-  visuals_.begin(legacyDemoPlaylist(), context.panel, visualContext);
+  if (visualPatternIndex_ < newMusicPatternCount) {
+    visuals_.setPattern(static_cast<NewMusicPatternId>(visualPatternIndex_));
+    visuals_.begin(context.panel, visualContext);
+    Serial.print(F("Playlist visual: "));
+    Serial.println(newMusicPatternName(visuals_.id()));
+  } else {
+    legacyVisual_.begin(context.panel, visualContext);
+    Serial.println(F("Playlist visual: Legacy Bar Mix"));
+  }
+}
+
+void PlaylistEventApp::begin(AppContext& context) {
+  context.panel.clear();
+  resetVisualSelection();
+  beginVisualPattern(context, chooseNextVisualPattern());
   tracks_.begin(context.audio, AudioConfig::trackCount);
 }
 
@@ -86,9 +140,17 @@ void PlaylistEventApp::update(AppContext& context) {
   updateEventOverlay(context);
   updateMusicControls(context, tracks_);
   tracks_.update();
+  if (context.nowMs - visualPatternStartedMs_ >= patternDurationMs) {
+    beginVisualPattern(context, chooseNextVisualPattern());
+  }
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
-  visuals_.update(context.panel, visualContext);
+  if (visualPatternIndex_ < newMusicPatternCount) {
+    visuals_.update(context.panel, visualContext);
+  } else {
+    legacyVisual_.update(context.panel, visualContext);
+  }
+  context.panel.showIfDirty();
 }
 
 void PlaylistEventApp::stop(AppContext& context) { stopCommon(context); }
