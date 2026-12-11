@@ -18,6 +18,8 @@ class EqualizerEventApp final : public App {
  private:
   PlaylistPlayer visuals_;
   ShuffledTrackPlayer tracks_;
+  EventPattern events_;
+  EventPatternSelector eventSelector_;
 };
 
 // App 2: the complete visual pattern playlist plus Event overlay.
@@ -39,6 +41,8 @@ class PlaylistEventApp final : public App {
   NewMusicPattern visuals_;
   LegacyBarMixPattern legacyVisual_;
   ShuffledTrackPlayer tracks_;
+  EventPattern events_;
+  EventPatternSelector eventSelector_;
   uint8_t visualPatternIndex_ = 0;
   uint8_t visualPickWeights_[playlistVisualCount] = {};
   uint32_t visualPatternStartedMs_ = 0;

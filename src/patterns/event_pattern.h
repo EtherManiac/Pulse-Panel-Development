@@ -40,10 +40,12 @@ class EventPattern final : public Pattern {
 
   void selectNext();
   void selectPrevious();
+  void select(EventPatternId id);
   EventPatternId selected() const;
   bool active() const;
   void trigger(LedPanel& panel, const VisualContext& context);
   void cancel(LedPanel& panel);
+  bool updateOverlay(LedPanel& panel, const VisualContext& context);
 
  private:
   static constexpr uint8_t particleCount = 24;
@@ -119,4 +121,20 @@ class EventPattern final : public Pattern {
   bool active_ = false;
   Particle particles_[particleCount];
   Segment segments_[segmentCount];
+
+  bool updateFrame(LedPanel& panel, const VisualContext& context,
+                   bool clearFrame);
+};
+
+// Shared event catalogue selection policy. Each owning app gets its own
+// history, while all apps draw from the same EventPatternId/name pool.
+class EventPatternSelector {
+ public:
+  void reset();
+  EventPatternId chooseNext();
+
+ private:
+  static constexpr uint8_t maximumWeight = 20;
+  uint8_t weights_[eventPatternCount] = {};
+  EventPatternId previous_ = EventPatternId::Count;
 };

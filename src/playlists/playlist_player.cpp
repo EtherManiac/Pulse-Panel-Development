@@ -35,5 +35,4 @@ void PlaylistPlayer::update(LedPanel& panel, const VisualContext& context) {
     state.completedCycles = 0;
     definition.entries[state.currentEntry].pattern->begin(panel, context);
   }
-  panel.showIfDirty();
 }

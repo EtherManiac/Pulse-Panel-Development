@@ -43,13 +43,23 @@ void EventPattern::begin(LedPanel& panel, const VisualContext&) {
 }
 
 bool EventPattern::update(LedPanel& panel, const VisualContext& context) {
-  panel.clear();
+  return updateFrame(panel, context, true);
+}
+
+bool EventPattern::updateOverlay(LedPanel& panel,
+                                 const VisualContext& context) {
+  return updateFrame(panel, context, false);
+}
+
+bool EventPattern::updateFrame(LedPanel& panel, const VisualContext& context,
+                               bool clearFrame) {
+  if (clearFrame) panel.clear();
   if (!active_) return false;
 
   const uint32_t elapsedMs = context.nowMs - startedMs_;
   if (elapsedMs >= durationMs_) {
     active_ = false;
-    panel.clear();
+    if (clearFrame) panel.clear();
     return true;
   }
 
@@ -88,6 +98,11 @@ void EventPattern::selectPrevious() {
   selected_ = static_cast<EventPatternId>(
       (static_cast<uint8_t>(selected_) + eventPatternCount - 1U) %
       eventPatternCount);
+}
+
+void EventPattern::select(EventPatternId id) {
+  const uint8_t index = static_cast<uint8_t>(id);
+  selected_ = static_cast<EventPatternId>(index % eventPatternCount);
 }
 
 EventPatternId EventPattern::selected() const { return selected_; }
@@ -295,13 +310,12 @@ void EventPattern::trigger(LedPanel& panel, const VisualContext& context) {
   }
 
   active_ = true;
-  panel.clear();
 }
 
 void EventPattern::cancel(LedPanel& panel) {
+  (void)panel;
   active_ = false;
   resetParticles();
-  panel.clear();
 }
 
 void EventPattern::resetParticles() {
@@ -716,4 +730,42 @@ uint8_t EventPattern::randomByte(uint8_t limit) {
 
 float EventPattern::randomFloat(float minimum, float maximum) {
   return minimum + (nextRandom() / 4294967295.0f) * (maximum - minimum);
+}
+
+void EventPatternSelector::reset() {
+  for (uint8_t index = 0; index < eventPatternCount; ++index) {
+    weights_[index] = 1;
+  }
+  previous_ = EventPatternId::Count;
+}
+
+EventPatternId EventPatternSelector::chooseNext() {
+  uint16_t totalWeight = 0;
+  for (uint8_t index = 0; index < eventPatternCount; ++index) {
+    if (static_cast<EventPatternId>(index) != previous_) {
+      totalWeight += weights_[index];
+    }
+  }
+  if (totalWeight == 0) return EventPatternId::Shockwave;
+
+  uint16_t roll = static_cast<uint16_t>(random(totalWeight));
+  uint8_t selected = 0;
+  for (uint8_t index = 0; index < eventPatternCount; ++index) {
+    if (static_cast<EventPatternId>(index) == previous_) continue;
+    if (roll < weights_[index]) {
+      selected = index;
+      break;
+    }
+    roll -= weights_[index];
+  }
+
+  for (uint8_t index = 0; index < eventPatternCount; ++index) {
+    if (index == selected) {
+      weights_[index] = 1;
+    } else if (weights_[index] < maximumWeight) {
+      ++weights_[index];
+    }
+  }
+  previous_ = static_cast<EventPatternId>(selected);
+  return previous_;
 }

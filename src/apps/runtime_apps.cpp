@@ -24,10 +24,25 @@ constexpr CRGB buttonColors[] = {
     CRGB::Blue,
 };
 
-void updateEventOverlay(AppContext& context) {
-  if (!context.buttons.changed(ControlButton::Event)) return;
-  context.panel.setBarOverlay(0, context.buttons.pressed(ControlButton::Event),
-                              CRGB::White);
+void updateRandomEventOverlay(AppContext& context, EventPattern& events,
+                              EventPatternSelector& selector) {
+  if (context.buttons.changed(ControlButton::Event) &&
+      context.buttons.pressed(ControlButton::Event)) {
+    const EventPatternId selected = selector.chooseNext();
+    events.select(selected);
+    const VisualContext visualContext{context.nowMs, context.audioState,
+                                      context.controlState};
+    events.trigger(context.panel, visualContext);
+    Serial.print(F("Overlay event started: "));
+    Serial.println(eventPatternName(selected));
+  }
+
+  const VisualContext visualContext{context.nowMs, context.audioState,
+                                    context.controlState};
+  if (events.updateOverlay(context.panel, visualContext)) {
+    Serial.print(F("Overlay event complete: "));
+    Serial.println(eventPatternName(events.selected()));
+  }
 }
 
 void stopCommon(AppContext& context) {
@@ -58,17 +73,20 @@ void EqualizerEventApp::begin(AppContext& context) {
   context.panel.clear();
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
+  events_.begin(context.panel, visualContext);
+  eventSelector_.reset();
   visuals_.begin(audioMeterPlaylist(), context.panel, visualContext);
   tracks_.begin(context.audio, AudioConfig::trackCount);
 }
 
 void EqualizerEventApp::update(AppContext& context) {
-  updateEventOverlay(context);
   updateMusicControls(context, tracks_);
   tracks_.update();
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
   visuals_.update(context.panel, visualContext);
+  updateRandomEventOverlay(context, events_, eventSelector_);
+  context.panel.showIfDirty();
 }
 
 void EqualizerEventApp::stop(AppContext& context) { stopCommon(context); }
@@ -132,12 +150,15 @@ void PlaylistEventApp::beginVisualPattern(AppContext& context, uint8_t index) {
 void PlaylistEventApp::begin(AppContext& context) {
   context.panel.clear();
   resetVisualSelection();
+  const VisualContext visualContext{context.nowMs, context.audioState,
+                                    context.controlState};
+  events_.begin(context.panel, visualContext);
+  eventSelector_.reset();
   beginVisualPattern(context, chooseNextVisualPattern());
   tracks_.begin(context.audio, AudioConfig::trackCount);
 }
 
 void PlaylistEventApp::update(AppContext& context) {
-  updateEventOverlay(context);
   updateMusicControls(context, tracks_);
   tracks_.update();
   if (context.nowMs - visualPatternStartedMs_ >= patternDurationMs) {
@@ -150,6 +171,7 @@ void PlaylistEventApp::update(AppContext& context) {
   } else {
     legacyVisual_.update(context.panel, visualContext);
   }
+  updateRandomEventOverlay(context, events_, eventSelector_);
   context.panel.showIfDirty();
 }
 
