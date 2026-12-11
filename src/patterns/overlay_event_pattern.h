@@ -42,7 +42,10 @@ class OverlayEventPattern final {
   OverlayEventPatternId activeId() const;
 
  private:
-  static constexpr uint8_t snapshotCount = 300;
+  // The snapshot covers all five bars (300 LEDs). This must not be uint8_t:
+  // 300 would wrap to 44 and Monochrome Freeze would overwrite the next
+  // members, including neighboring AppManager objects.
+  static constexpr uint16_t snapshotCount = LedConfig::ledCount;
 
   void render(LedPanel& panel, uint32_t elapsedMs);
   void renderCurtain(LedPanel& panel, uint32_t elapsedMs);
@@ -67,8 +70,21 @@ class OverlayEventPattern final {
   void claimBars(LedPanel& panel, uint8_t firstBar, uint8_t lastBar,
                  const CRGB& color);
   void claimAll(LedPanel& panel, const CRGB& color);
+  void claimShutterRows(LedPanel& panel, int16_t first, int16_t last,
+                        bool fromBottom);
   void claimDisk(LedPanel& panel, float centerX, float centerY,
                  float radius, const CRGB& color);
+  void chooseColors();
+  CRGB solidColor() const;
+  CRGB highlightColor() const;
+  CRGB scaleColor(const CRGB& color, uint8_t amount) const;
+  CRGB blendColor(const CRGB& first, const CRGB& second,
+                  uint8_t amount) const;
+  CRGB diskColor(float normalizedRadius) const;
+  CRGB scanTrailColor(int16_t lead, int16_t row) const;
+  CRGB lockdownColor(uint8_t bar) const;
+  CRGB powerTrailColor(uint8_t bar, int16_t head, int16_t row) const;
+  CRGB powerHeadColor() const;
   CRGB inversionColor(const LedPanel& panel, uint8_t bar, uint16_t row) const;
   CRGB snapshotColor(uint16_t index) const;
   static float clamp01(float value);
@@ -87,6 +103,10 @@ class OverlayEventPattern final {
   uint32_t durationMs_ = 1000;
   static constexpr uint32_t retriggerDeadTimeMs = 150;
   uint8_t snapshot_[snapshotCount] = {};
+  CRGB colorA_ = CRGB(0, 80, 255);
+  CRGB colorB_ = CRGB(0, 220, 255);
+  CRGB colorC_ = CRGB(0, 255, 220);
+  uint8_t colorMode_ = 0;
   bool active_ = false;
 };
 
