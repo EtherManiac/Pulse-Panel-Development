@@ -31,8 +31,9 @@ constexpr uint8_t eventPatternCount =
 
 const char* eventPatternName(EventPatternId id);
 
-// One-shot, standalone event renderer. It owns only fixed-size state for the
-// currently selected event and never allocates a second LED frame buffer.
+// Event Mode's one-shot renderer. This catalogue is intentionally separate
+// from the future overlay-event pool for Apps 1 and 2. It owns only fixed-size
+// state for the selected event and never allocates a second LED frame buffer.
 class EventPattern final : public Pattern {
  public:
   void begin(LedPanel& panel, const VisualContext& context) override;
@@ -45,7 +46,6 @@ class EventPattern final : public Pattern {
   bool active() const;
   void trigger(LedPanel& panel, const VisualContext& context);
   void cancel(LedPanel& panel);
-  bool updateOverlay(LedPanel& panel, const VisualContext& context);
 
  private:
   static constexpr uint8_t particleCount = 24;

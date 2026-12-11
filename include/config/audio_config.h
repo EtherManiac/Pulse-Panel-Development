@@ -24,6 +24,7 @@ constexpr uint16_t systemTrackLast = 9999;
 // Guitar Hero startup cue played while the five lights appear.
 constexpr char guitarHeroIntroTrack[] = "9000.mp3";
 constexpr char guitarHeroMainTrack[] = "0016.mp3";
+constexpr char fireworksEventTrack[] = "9005.mp3";
 // 9001-9004 are the menu/page transition sounds, one per app.
 constexpr char equalizerModeCue[] = "9001.mp3";
 constexpr char playlistModeCue[] = "9002.mp3";

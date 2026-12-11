@@ -24,27 +24,6 @@ constexpr CRGB buttonColors[] = {
     CRGB::Blue,
 };
 
-void updateRandomEventOverlay(AppContext& context, EventPattern& events,
-                              EventPatternSelector& selector) {
-  if (context.buttons.changed(ControlButton::Event) &&
-      context.buttons.pressed(ControlButton::Event)) {
-    const EventPatternId selected = selector.chooseNext();
-    events.select(selected);
-    const VisualContext visualContext{context.nowMs, context.audioState,
-                                      context.controlState};
-    events.trigger(context.panel, visualContext);
-    Serial.print(F("Overlay event started: "));
-    Serial.println(eventPatternName(selected));
-  }
-
-  const VisualContext visualContext{context.nowMs, context.audioState,
-                                    context.controlState};
-  if (events.updateOverlay(context.panel, visualContext)) {
-    Serial.print(F("Overlay event complete: "));
-    Serial.println(eventPatternName(events.selected()));
-  }
-}
-
 void stopCommon(AppContext& context) {
   context.audio.stop();
   context.panel.clear();
@@ -73,10 +52,10 @@ void EqualizerEventApp::begin(AppContext& context) {
   context.panel.clear();
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
-  events_.begin(context.panel, visualContext);
-  eventSelector_.reset();
   visuals_.begin(audioMeterPlaylist(), context.panel, visualContext);
   tracks_.begin(context.audio, AudioConfig::trackCount);
+  overlayEvents_.begin(context.panel, visualContext);
+  overlaySelector_.reset();
 }
 
 void EqualizerEventApp::update(AppContext& context) {
@@ -85,11 +64,24 @@ void EqualizerEventApp::update(AppContext& context) {
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
   visuals_.update(context.panel, visualContext);
-  updateRandomEventOverlay(context, events_, eventSelector_);
+  if (context.buttons.changed(ControlButton::Event) &&
+      context.buttons.pressed(ControlButton::Event)) {
+    const OverlayEventPatternId id = overlaySelector_.chooseNext();
+    overlayEvents_.trigger(context.panel, visualContext, id);
+    Serial.print(F("Equalizer overlay started: "));
+    Serial.println(overlayEventPatternName(id));
+  }
+  if (overlayEvents_.update(context.panel, visualContext)) {
+    Serial.print(F("Equalizer overlay complete: "));
+    Serial.println(overlayEventPatternName(overlayEvents_.activeId()));
+  }
   context.panel.showIfDirty();
 }
 
-void EqualizerEventApp::stop(AppContext& context) { stopCommon(context); }
+void EqualizerEventApp::stop(AppContext& context) {
+  overlayEvents_.cancel();
+  stopCommon(context);
+}
 
 void PlaylistEventApp::resetVisualSelection() {
   for (uint8_t index = 0; index < playlistVisualCount; ++index) {
@@ -152,10 +144,10 @@ void PlaylistEventApp::begin(AppContext& context) {
   resetVisualSelection();
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
-  events_.begin(context.panel, visualContext);
-  eventSelector_.reset();
   beginVisualPattern(context, chooseNextVisualPattern());
   tracks_.begin(context.audio, AudioConfig::trackCount);
+  overlayEvents_.begin(context.panel, visualContext);
+  overlaySelector_.reset();
 }
 
 void PlaylistEventApp::update(AppContext& context) {
@@ -171,60 +163,69 @@ void PlaylistEventApp::update(AppContext& context) {
   } else {
     legacyVisual_.update(context.panel, visualContext);
   }
-  updateRandomEventOverlay(context, events_, eventSelector_);
+  if (context.buttons.changed(ControlButton::Event) &&
+      context.buttons.pressed(ControlButton::Event)) {
+    const OverlayEventPatternId id = overlaySelector_.chooseNext();
+    overlayEvents_.trigger(context.panel, visualContext, id);
+    Serial.print(F("Playlist overlay started: "));
+    Serial.println(overlayEventPatternName(id));
+  }
+  if (overlayEvents_.update(context.panel, visualContext)) {
+    Serial.print(F("Playlist overlay complete: "));
+    Serial.println(overlayEventPatternName(overlayEvents_.activeId()));
+  }
   context.panel.showIfDirty();
 }
 
-void PlaylistEventApp::stop(AppContext& context) { stopCommon(context); }
+void PlaylistEventApp::stop(AppContext& context) {
+  overlayEvents_.cancel();
+  stopCommon(context);
+}
 
 void EventOnlyApp::begin(AppContext& context) {
   context.audio.stop();
   context.panel.clear();
   context.panel.clearBarOverlays();
-  const VisualContext visualContext{context.nowMs, context.audioState,
-                                    context.controlState};
-  events_.begin(context.panel, visualContext);
+  fireworks_.begin(context.panel);
   context.panel.show();
-  Serial.println(F("Event Mode entered"));
-  logSelection(F("Event selected: "));
+  Serial.println(F("Event Mode: Fireworks Show 9005 ready"));
 }
 
 void EventOnlyApp::update(AppContext& context) {
-  if (context.buttons.changed(ControlButton::Previous) &&
-      context.buttons.pressed(ControlButton::Previous)) {
-    events_.cancel(context.panel);
-    events_.selectPrevious();
-    logSelection(F("Event selected: "));
-  }
-  if (context.buttons.changed(ControlButton::Next) &&
-      context.buttons.pressed(ControlButton::Next)) {
-    events_.cancel(context.panel);
-    events_.selectNext();
-    logSelection(F("Event selected: "));
-  }
   if (context.buttons.changed(ControlButton::Event) &&
       context.buttons.pressed(ControlButton::Event)) {
-    const VisualContext visualContext{context.nowMs, context.audioState,
-                                      context.controlState};
-    events_.trigger(context.panel, visualContext);
-    Serial.print(F("Event started: "));
-    Serial.println(eventPatternName(events_.selected()));
+    if (!fireworks_.active()) {
+      const bool audioStarted =
+          context.audio.play(AudioConfig::fireworksEventTrack);
+      fireworks_.trigger(context.nowMs, audioStarted);
+      Serial.println(audioStarted ? F("Fireworks Show 9005 started")
+                                  : F("Fireworks Show started; audio unavailable"));
+    } else if (fireworks_.spawnOverlay(context.nowMs)) {
+      Serial.println(F("Silent overlay firework spawned"));
+    } else {
+      Serial.println(F("Silent overlay cap reached; trigger ignored"));
+    }
   }
 
-  const VisualContext visualContext{context.nowMs, context.audioState,
-                                    context.controlState};
-  if (events_.update(context.panel, visualContext)) {
-    Serial.print(F("Event complete: "));
-    Serial.println(eventPatternName(events_.selected()));
+  const bool previousPressed =
+      context.buttons.changed(ControlButton::Previous) &&
+      context.buttons.pressed(ControlButton::Previous);
+  const bool nextPressed = context.buttons.changed(ControlButton::Next) &&
+                           context.buttons.pressed(ControlButton::Next);
+  if (previousPressed || nextPressed) {
+    Serial.println(F("Fireworks Show 9005 is the only active Event Mode effect"));
+  }
+
+  if (fireworks_.update(context.panel, context.nowMs,
+                        context.audio.isPlaying())) {
+    Serial.println(F("Fireworks Show 9005 complete"));
   }
   context.panel.showIfDirty();
 }
 
-void EventOnlyApp::stop(AppContext& context) { stopCommon(context); }
-
-void EventOnlyApp::logSelection(const __FlashStringHelper* prefix) const {
-  Serial.print(prefix);
-  Serial.println(eventPatternName(events_.selected()));
+void EventOnlyApp::stop(AppContext& context) {
+  fireworks_.cancel();
+  stopCommon(context);
 }
 
 void GuitarHeroApp::begin(AppContext& context) {

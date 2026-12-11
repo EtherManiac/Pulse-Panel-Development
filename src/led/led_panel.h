@@ -10,7 +10,9 @@ class LedPanel {
   void show();
   void showIfDirty();
   void setPhysicalLed(uint16_t index, const CRGB& color);
+  CRGB physicalLed(uint16_t index) const;
   void setBarPixel(uint8_t bar, uint16_t position, const CRGB& color);
+  CRGB barPixel(uint8_t bar, uint16_t position) const;
   void blendBarPixelByMaximum(uint8_t bar, uint16_t position, const CRGB& color);
   void fillBar(uint8_t bar, const CRGB& color);
   // A bar overlay changes only the displayed frame. The playlist framebuffer

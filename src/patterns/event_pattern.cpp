@@ -46,11 +46,6 @@ bool EventPattern::update(LedPanel& panel, const VisualContext& context) {
   return updateFrame(panel, context, true);
 }
 
-bool EventPattern::updateOverlay(LedPanel& panel,
-                                 const VisualContext& context) {
-  return updateFrame(panel, context, false);
-}
-
 bool EventPattern::updateFrame(LedPanel& panel, const VisualContext& context,
                                bool clearFrame) {
   if (clearFrame) panel.clear();

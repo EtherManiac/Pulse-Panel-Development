@@ -39,6 +39,9 @@ void LedPanel::setPhysicalLed(uint16_t index, const CRGB& color) {
     dirty_ = true;
   }
 }
+CRGB LedPanel::physicalLed(uint16_t index) const {
+  return index < LedConfig::ledCount ? pixels_[index] : CRGB::Black;
+}
 uint16_t LedPanel::physicalIndex(uint8_t bar, uint16_t position) const {
   const uint16_t mapped = LedConfig::reversedBars[bar]
       ? LedConfig::ledsPerBar - 1 - position : position;
@@ -48,6 +51,12 @@ void LedPanel::setBarPixel(uint8_t bar, uint16_t position, const CRGB& color) {
   if (bar >= LedConfig::barCount || position >= LedConfig::ledsPerBar) return;
   pixels_[physicalIndex(bar, position)] = color;
   dirty_ = true;
+}
+CRGB LedPanel::barPixel(uint8_t bar, uint16_t position) const {
+  if (bar >= LedConfig::barCount || position >= LedConfig::ledsPerBar) {
+    return CRGB::Black;
+  }
+  return pixels_[physicalIndex(bar, position)];
 }
 void LedPanel::blendBarPixelByMaximum(uint8_t bar, uint16_t position,
                                       const CRGB& color) {
