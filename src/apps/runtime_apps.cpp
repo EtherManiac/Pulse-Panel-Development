@@ -26,9 +26,9 @@ constexpr CRGB buttonColors[] = {
 
 void stopCommon(AppContext& context) {
   context.audio.stop();
-  context.panel.clear();
-  context.panel.clearBarOverlays();
-  context.panel.show();
+  // AppManager owns clearing the panel during a completed stop or immediately
+  // before the next app begins. Keeping the last frame here prevents a stalled
+  // transition cue from leaving the device looking completely dead.
   context.buttonLeds.clear();
 }
 
@@ -66,16 +66,22 @@ void EqualizerEventApp::update(AppContext& context) {
   visuals_.update(context.panel, visualContext);
   if (context.buttons.changed(ControlButton::Event) &&
       context.buttons.pressed(ControlButton::Event)) {
-    const OverlayEventPatternId id = overlaySelector_.chooseNext();
-    overlayEvents_.trigger(context.panel, visualContext, id);
-    Serial.print(F("Equalizer overlay started: "));
-    Serial.println(overlayEventPatternName(id));
+    if (overlayEvents_.ready(context.nowMs)) {
+      const OverlayEventPatternId id = overlaySelector_.chooseNext();
+      if (overlayEvents_.trigger(context.panel, visualContext, id)) {
+        Serial.print(F("Equalizer overlay started: "));
+        Serial.println(overlayEventPatternName(id));
+      }
+    } else {
+      Serial.println(F("Equalizer overlay trigger ignored during dead time"));
+    }
   }
+  context.panel.beginEventFrame();
   if (overlayEvents_.update(context.panel, visualContext)) {
     Serial.print(F("Equalizer overlay complete: "));
     Serial.println(overlayEventPatternName(overlayEvents_.activeId()));
   }
-  context.panel.showIfDirty();
+  context.panel.showComposed();
 }
 
 void EqualizerEventApp::stop(AppContext& context) {
@@ -165,16 +171,22 @@ void PlaylistEventApp::update(AppContext& context) {
   }
   if (context.buttons.changed(ControlButton::Event) &&
       context.buttons.pressed(ControlButton::Event)) {
-    const OverlayEventPatternId id = overlaySelector_.chooseNext();
-    overlayEvents_.trigger(context.panel, visualContext, id);
-    Serial.print(F("Playlist overlay started: "));
-    Serial.println(overlayEventPatternName(id));
+    if (overlayEvents_.ready(context.nowMs)) {
+      const OverlayEventPatternId id = overlaySelector_.chooseNext();
+      if (overlayEvents_.trigger(context.panel, visualContext, id)) {
+        Serial.print(F("Playlist overlay started: "));
+        Serial.println(overlayEventPatternName(id));
+      }
+    } else {
+      Serial.println(F("Playlist overlay trigger ignored during dead time"));
+    }
   }
+  context.panel.beginEventFrame();
   if (overlayEvents_.update(context.panel, visualContext)) {
     Serial.print(F("Playlist overlay complete: "));
     Serial.println(overlayEventPatternName(overlayEvents_.activeId()));
   }
-  context.panel.showIfDirty();
+  context.panel.showComposed();
 }
 
 void PlaylistEventApp::stop(AppContext& context) {

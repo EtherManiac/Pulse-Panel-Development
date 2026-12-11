@@ -60,7 +60,15 @@ void AppManager::update(uint32_t nowMs) {
   audioState_.trackPlaying = audio_.isPlaying();
 
   if (transitionPlaying_) {
-    if (!audio_.isPlaying()) activatePending(nowMs);
+    const bool transitionTimedOut =
+        nowMs - transitionStartedMs_ >= transitionTimeoutMs;
+    if (!audio_.isPlaying() || transitionTimedOut) {
+      if (transitionTimedOut) {
+        Serial.println(F("Transition cue timeout; activating pending app"));
+        audio_.stop();
+      }
+      activatePending(nowMs);
+    }
     return;
   }
 
@@ -125,7 +133,6 @@ void AppManager::startTransition(uint32_t nowMs, uint8_t targetIndex) {
   pendingIndex_ = targetIndex;
   apps_[activeIndex_].app->stop(context_);
   audio_.stop();
-  clearOutputs();
 
   Serial.print(F("Switching to app "));
   Serial.print(pendingIndex_ + 1);
@@ -134,10 +141,12 @@ void AppManager::startTransition(uint32_t nowMs, uint8_t targetIndex) {
 
   const char* cue = apps_[pendingIndex_].transitionSound;
   transitionPlaying_ = cue != nullptr && audio_.play(cue);
+  transitionStartedMs_ = nowMs;
   if (!transitionPlaying_) activatePending(nowMs);
 }
 
 void AppManager::activatePending(uint32_t nowMs) {
+  clearOutputs();
   activeIndex_ = pendingIndex_;
   transitionPlaying_ = false;
   guitarHeroExitHolding_ = false;
@@ -147,6 +156,7 @@ void AppManager::activatePending(uint32_t nowMs) {
 }
 
 void AppManager::clearOutputs() {
+  panel_.beginEventFrame();
   panel_.clear();
   panel_.clearBarOverlays();
   panel_.show();

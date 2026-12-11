@@ -4,8 +4,8 @@
 
 #include "patterns/pattern.h"
 
-// Events reserved for the Equalizer + Event and Playlist + Event apps.  This
-// catalogue is deliberately separate from Event Mode's 20 manual events.
+// Events reserved for the Equalizer + Event and Playlist + Event apps. This
+// catalogue is deliberately separate from Event Mode's standalone effects.
 enum class OverlayEventPatternId : uint8_t {
   WhiteCurtainWipe = 0,
   BlackoutShock,
@@ -34,66 +34,65 @@ class OverlayEventPattern final {
  public:
   void begin(LedPanel& panel, const VisualContext& context);
   bool update(LedPanel& panel, const VisualContext& context);
-  void trigger(LedPanel& panel, const VisualContext& context,
+  bool trigger(LedPanel& panel, const VisualContext& context,
                OverlayEventPatternId id);
   void cancel();
   bool active() const;
+  bool ready(uint32_t nowMs) const;
   OverlayEventPatternId activeId() const;
 
  private:
   static constexpr uint8_t snapshotCount = 300;
 
   void render(LedPanel& panel, uint32_t elapsedMs);
-  void renderCurtain(LedPanel& panel, float progress);
-  void renderBlackout(LedPanel& panel, float progress);
-  void renderTakeover(LedPanel& panel, float progress);
-  void renderShutter(LedPanel& panel, float progress);
-  void renderInversion(LedPanel& panel, float progress);
-  void renderScanBeam(LedPanel& panel, float progress);
-  void renderFlood(LedPanel& panel, float progress);
-  void renderColorSlam(LedPanel& panel, float progress);
-  void renderLockdown(LedPanel& panel, float progress);
-  void renderFreeze(LedPanel& panel, float progress);
-  void renderImpactCross(LedPanel& panel, float progress);
-  void renderSpotlight(LedPanel& panel, float progress);
-  void renderGuillotine(LedPanel& panel, float progress);
-  void renderEnergyClamp(LedPanel& panel, float progress);
-  void renderPowerSurge(LedPanel& panel, float progress);
+  void renderCurtain(LedPanel& panel, uint32_t elapsedMs);
+  void renderBlackout(LedPanel& panel, uint32_t elapsedMs);
+  void renderTakeover(LedPanel& panel, uint32_t elapsedMs);
+  void renderShutter(LedPanel& panel, uint32_t elapsedMs);
+  void renderInversion(LedPanel& panel, uint32_t elapsedMs);
+  void renderScanBeam(LedPanel& panel, uint32_t elapsedMs);
+  void renderFlood(LedPanel& panel, uint32_t elapsedMs);
+  void renderColorSlam(LedPanel& panel, uint32_t elapsedMs);
+  void renderLockdown(LedPanel& panel, uint32_t elapsedMs);
+  void renderFreeze(LedPanel& panel, uint32_t elapsedMs);
+  void renderImpactCross(LedPanel& panel, uint32_t elapsedMs);
+  void renderSpotlight(LedPanel& panel, uint32_t elapsedMs);
+  void renderGuillotine(LedPanel& panel, uint32_t elapsedMs);
+  void renderEnergyClamp(LedPanel& panel, uint32_t elapsedMs);
+  void renderPowerSurge(LedPanel& panel, uint32_t elapsedMs);
 
-  void paint(LedPanel& panel, uint8_t bar, uint16_t position,
-             const CRGB& color, uint8_t opacity);
-  void paintBaseGain(LedPanel& panel, uint8_t bar, uint16_t position,
-                     uint8_t gain);
-  float axis(uint8_t bar, uint16_t position) const;
-  float xInches(uint8_t bar) const;
-  float yInches(uint16_t position) const;
-  CRGB eventColor(uint8_t index) const;
+  void claim(LedPanel& panel, uint8_t bar, int16_t row, const CRGB& color);
+  void claimRows(LedPanel& panel, int16_t first, int16_t last,
+                 const CRGB& color);
+  void claimBars(LedPanel& panel, uint8_t firstBar, uint8_t lastBar,
+                 const CRGB& color);
+  void claimAll(LedPanel& panel, const CRGB& color);
+  void claimDisk(LedPanel& panel, float centerX, float centerY,
+                 float radius, const CRGB& color);
+  CRGB inversionColor(const LedPanel& panel, uint8_t bar, uint16_t row) const;
   CRGB snapshotColor(uint16_t index) const;
-  uint32_t nextRandom();
-  uint8_t randomByte(uint8_t limit);
-  uint16_t randomRange(uint16_t limit);
-  float randomFloat(float minimum, float maximum);
   static float clamp01(float value);
-  static uint8_t toByte(float value);
+  static uint8_t lerpByte(uint8_t first, uint8_t second, float amount);
+  static uint16_t interpolateRow(uint16_t first, uint16_t second,
+                                 uint32_t elapsed, uint32_t duration);
+
+  static constexpr float barPitchIn = 4.25f;
+  static constexpr float ledPitchIn = 38.0f / 59.0f;
+  static constexpr float panelWidthIn = 17.0f;
+  static constexpr float panelHeightIn = 38.0f;
 
   OverlayEventPatternId id_ = OverlayEventPatternId::WhiteCurtainWipe;
   uint32_t startedMs_ = 0;
+  uint32_t cooldownUntilMs_ = 0;
   uint32_t durationMs_ = 1000;
-  uint32_t randomState_ = 1;
-  uint8_t primaryColor_ = 0;
-  uint8_t secondaryColor_ = 1;
-  uint8_t direction_ = 0;
-  uint8_t order_[5] = {2, 1, 3, 0, 4};
-  float originX_ = 13.2f;
-  float originY_ = 19.0f;
-  float parameterA_ = 0.0f;
-  float parameterB_ = 0.0f;
-  bool active_ = false;
+  static constexpr uint32_t retriggerDeadTimeMs = 150;
   uint8_t snapshot_[snapshotCount] = {};
+  bool active_ = false;
 };
 
-// Weighted without-replacement-feeling selector shared by Apps 1 and 2.
-// Recently selected events have weight 1; skipped events gain weight.
+// Weighted selector shared by Apps 1 and 2. Recently selected events have
+// weight 1; skipped events gain weight. A short cooldown prevents a visual
+// short-loop from making the selector appear stuck on one effect.
 class OverlayEventPatternSelector {
  public:
   void reset();
@@ -101,6 +100,8 @@ class OverlayEventPatternSelector {
 
  private:
   static constexpr uint8_t maximumWeight = 20;
+  static constexpr uint8_t recentHistoryCount = 4;
   uint8_t weights_[overlayEventPatternCount] = {};
+  OverlayEventPatternId recent_[recentHistoryCount] = {};
   OverlayEventPatternId previous_ = OverlayEventPatternId::Count;
 };

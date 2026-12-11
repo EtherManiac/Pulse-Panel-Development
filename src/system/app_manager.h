@@ -22,6 +22,9 @@ class AppManager {
 
  private:
   static constexpr uint8_t appCount = 4;
+  // A transition cue should be short. Prevent a missing or stuck cue from
+  // trapping the manager between applications indefinitely.
+  static constexpr uint32_t transitionTimeoutMs = 5000;
 
   void updateButtonLeds();
   void startTransition(uint32_t nowMs, uint8_t targetIndex);
@@ -48,6 +51,7 @@ class AppManager {
   uint8_t activeIndex_ = 0;
   uint8_t pendingIndex_ = 0;
   bool transitionPlaying_ = false;
+  uint32_t transitionStartedMs_ = 0;
   bool guitarHeroExitHolding_ = false;
   bool guitarHeroExitTriggered_ = false;
   uint32_t guitarHeroExitStartedMs_ = 0;
