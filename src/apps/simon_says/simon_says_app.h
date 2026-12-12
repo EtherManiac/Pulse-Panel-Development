@@ -20,7 +20,9 @@ class SimonSaysApp final : public App {
     PlayerReady,
     PlayerInput,
     FinalNoteGrace,
-    RoundSuccess,
+    LevelClear,
+    SetClear,
+    LifeLost,
     GameOver,
     ScoreSummary,
     GrandVictory,
@@ -28,18 +30,28 @@ class SimonSaysApp final : public App {
 
   static constexpr uint8_t maximumTraditionalLevel = 10;
   static constexpr uint8_t maximumLevel = 20;
+  static constexpr uint8_t maximumLives = 5;
   static constexpr uint8_t maximumMelodySteps = 35;
-  static constexpr uint32_t levelIndicatorMs = 1200;
+  static constexpr uint32_t levelIndicatorMs = 1800;
+  static constexpr uint32_t levelIndicatorFillMs = 1200;
   static constexpr uint32_t countdownMs = 900;
   static constexpr uint32_t playerReadyMs = 400;
   static constexpr uint32_t summaryMs = 1200;
   static constexpr uint32_t finalNoteGraceMs = 750;
+  static constexpr uint32_t lifeLostMs = 700;
+  static constexpr uint32_t levelClearMs = 550;
   static constexpr uint32_t audioStartupLatencyMs = 0;
+  static constexpr uint32_t cheatCodeWindowMs = 1500;
+  // A lost pip is permanently retired for the current game, so automatic
+  // recovery is disabled to prevent any previously-off location returning.
+  static constexpr bool recoverLifeOnSetClear = false;
 
   void enterState(AppContext& context, State state);
-  void startNewGame(AppContext& context);
+  void resetGameSession();
+  bool updateCheatCode(AppContext& context);
+  void startNewGame(AppContext& context, uint8_t startingLevel = 1);
   void startLevel(AppContext& context);
-  void startAudio(AppContext& context, uint16_t fileId);
+  bool startAudio(AppContext& context, uint16_t fileId);
   void clearPanelAndButtonLeds(AppContext& context);
   void updateButtonLeds(AppContext& context);
   bool allButtonsReleased(const AppContext& context) const;
@@ -53,6 +65,8 @@ class SimonSaysApp final : public App {
   void updatePlayerInput(AppContext& context);
   void acceptPlayerButton(AppContext& context, uint8_t button);
   void startWrongAnswer(AppContext& context);
+  void completeCurrentLevel(AppContext& context);
+  void finishSetClear(AppContext& context);
 
   void render(AppContext& context);
   void renderAttract(AppContext& context);
@@ -60,15 +74,21 @@ class SimonSaysApp final : public App {
   void renderCountdown(AppContext& context);
   void renderDemo(AppContext& context);
   void renderPlayerInput(AppContext& context);
-  void renderLevelBeat(AppContext& context);
+  void renderLevelClear(AppContext& context);
+  void renderSetClear(AppContext& context);
+  void renderLifeLost(AppContext& context);
   void renderGameOver(AppContext& context);
   void renderGrandVictory(AppContext& context);
   void renderButtonMotif(AppContext& context, uint8_t button,
                          float progress);
   void renderBarRange(LedPanel& panel, uint8_t bar, int16_t first,
                       int16_t last, const CRGB& color);
+  void renderHud(LedPanel& panel, uint8_t level, uint8_t count,
+                 uint8_t lifeMask, uint8_t earnedBrightness,
+                 uint8_t futureBrightness, uint8_t lifeBrightness);
   void renderTierMarker(LedPanel& panel, uint8_t level, uint8_t count,
-                        const CRGB& color);
+                        uint8_t earnedBrightness, uint8_t futureBrightness);
+  void clearBar(LedPanel& panel, uint8_t bar);
   void setSimonButtonLed(AppContext& context, int8_t button, bool on);
 
   static CRGB levelColor(uint8_t level);
@@ -85,6 +105,9 @@ class SimonSaysApp final : public App {
   uint8_t playerVisualButton_ = 0;
   bool inputArmed_ = false;
   bool gameStarted_ = false;
+  uint8_t lives_ = maximumLives;
+  uint8_t lostLifePipIndex_ = 2;
+  uint8_t lifeMask_ = 0x1F;
 
   uint8_t level_ = 1;
   uint8_t completedLevel_ = 0;
@@ -99,4 +122,10 @@ class SimonSaysApp final : public App {
   uint32_t activeDemoGateMs_ = 0;
   uint32_t demoGapUntilMs_ = 0;
   uint32_t playerVisualStartedMs_ = 0;
+  uint8_t finalNoteButton_ = 0;
+  uint16_t finalNoteSample_ = 0;
+  bool announcementAttempted_ = false;
+  uint8_t cheatStep_ = 0;
+  uint8_t cheatCode_ = 0;
+  uint32_t cheatDeadlineMs_ = 0;
 };

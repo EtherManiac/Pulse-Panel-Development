@@ -46,7 +46,7 @@ void AppManager::begin() {
   buttons_.begin(audio_);
   updateButtonLeds();
   context_.nowMs = millis();
-  Serial.print(F("Starting app 1/4: "));
+  Serial.print(F("Starting app 1/5: "));
   Serial.println(apps_[activeIndex_].name);
   apps_[activeIndex_].app->begin(context_);
   // Boot into App 1 with its first selected track paused. The user can start
@@ -145,7 +145,7 @@ void AppManager::startTransition(uint32_t nowMs, uint8_t targetIndex) {
 
   Serial.print(F("Switching to app "));
   Serial.print(pendingIndex_ + 1);
-  Serial.print(F("/4: "));
+  Serial.print(F("/5: "));
   Serial.println(apps_[pendingIndex_].name);
 
   const char* cue = apps_[pendingIndex_].transitionSound;

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <math.h>
 
+#include "config/audio_config.h"
 #include "config/led_config.h"
 
 namespace {
@@ -12,6 +13,44 @@ constexpr CRGB mintWhite = CRGB(200, 255, 218);
 constexpr CRGB gold = CRGB(255, 187, 53);
 constexpr CRGB paleGold = CRGB(255, 218, 128);
 constexpr CRGB warmWhite = CRGB(255, 233, 197);
+constexpr CRGB hudNeutral = CRGB(12, 12, 12);
+constexpr CRGB lifeMagenta = CRGB(255, 32, 207);
+
+struct RingSegment {
+  uint8_t bar;
+  uint8_t row;
+};
+
+// Sparse clockwise ring on the actual five-bar geometry. Each segment uses
+// the anchor row and its adjacent row, rather than inventing LEDs between bars.
+constexpr RingSegment ringSegments[20] = {
+    {2, 44}, {3, 42}, {3, 38}, {4, 37}, {4, 33},
+    {4, 29}, {4, 25}, {4, 21}, {3, 20}, {3, 16},
+    {2, 14}, {1, 16}, {1, 20}, {0, 21}, {0, 25},
+    {0, 29}, {0, 33}, {0, 37}, {1, 38}, {1, 42},
+};
+
+struct DiePip {
+  uint8_t bar;
+  uint8_t row;
+};
+
+constexpr DiePip diePips[5] = {
+    {1, 35}, {3, 35}, {2, 29}, {1, 24}, {3, 24},
+};
+
+constexpr ControlButton cheatSequence[4] = {
+    ControlButton::Previous,
+    ControlButton::Previous,
+    ControlButton::Mode,
+    ControlButton::PausePlay,
+};
+constexpr ControlButton level20CheatSequence[4] = {
+    ControlButton::Previous,
+    ControlButton::Event,
+    ControlButton::Event,
+    ControlButton::Next,
+};
 
 constexpr uint8_t buttonLedIndex(uint8_t button) { return button; }
 
@@ -50,10 +89,20 @@ void SimonSaysApp::begin(AppContext& context) {
   playerCursor_ = 0;
   usedMelodiesMask_ = 0;
   melody_ = nullptr;
+  lives_ = maximumLives;
+  lifeMask_ = 0x1F;
+  announcementAttempted_ = false;
   gameStarted_ = false;
+  cheatStep_ = 0;
+  cheatCode_ = 0;
+  cheatDeadlineMs_ = 0;
   inputArmed_ = false;
   context.buttonLeds.clear();
   enterState(context, State::Attract);
+  if (!announcementAttempted_) {
+    announcementAttempted_ = true;
+    startAudio(context, AudioConfig::simonSaysEntryTrackId);
+  }
   Serial.println(F("Simon Says App 5 ready"));
 }
 
@@ -67,7 +116,8 @@ void SimonSaysApp::stop(AppContext& context) {
 }
 
 void SimonSaysApp::update(AppContext& context) {
-  switch (state_) {
+  const bool cheatHandled = updateCheatCode(context);
+  if (!cheatHandled) switch (state_) {
     case State::Attract: {
       const int8_t pressed = freshButton(context);
       if (pressed >= 0 && !gameStarted_) startNewGame(context);
@@ -98,27 +148,25 @@ void SimonSaysApp::update(AppContext& context) {
       break;
     case State::FinalNoteGrace:
       if (!before(context.nowMs, finalNoteUntilMs_)) {
-        if (level_ >= maximumLevel) {
-          completedLevel_ = maximumLevel;
-          enterState(context, State::GrandVictory);
-        } else {
-          completedLevel_ = level_;
-          ++level_;
-          startLevel(context);
-        }
+        completeCurrentLevel(context);
       }
       break;
-    case State::RoundSuccess:
+    case State::LevelClear:
+      if (elapsedAtLeast(context.nowMs, stateStartedMs_, levelClearMs)) {
+        ++level_;
+        startLevel(context);
+      }
+      break;
+    case State::SetClear:
       if (elapsedAtLeast(context.nowMs, stateStartedMs_,
                          SimonAudio::levelBeatDurationMs)) {
-        if (level_ >= maximumLevel) {
-          completedLevel_ = maximumLevel;
-          enterState(context, State::GrandVictory);
-        } else {
-          completedLevel_ = level_;
-          ++level_;
-          startLevel(context);
-        }
+        finishSetClear(context);
+      }
+      break;
+    case State::LifeLost:
+      if (elapsedAtLeast(context.nowMs, stateStartedMs_, lifeLostMs)) {
+        playerCursor_ = 0;
+        enterState(context, State::LevelIndicator);
       }
       break;
     case State::GameOver:
@@ -148,10 +196,74 @@ void SimonSaysApp::update(AppContext& context) {
   render(context);
 }
 
+bool SimonSaysApp::updateCheatCode(AppContext& context) {
+  const int8_t pressed = freshButton(context);
+
+  if (cheatStep_ != 0 && !before(context.nowMs, cheatDeadlineMs_)) {
+    cheatStep_ = 0;
+    cheatCode_ = 0;
+    cheatDeadlineMs_ = 0;
+  }
+
+  if (pressed < 0) return false;
+  const ControlButton button = static_cast<ControlButton>(pressed);
+
+  if (cheatStep_ == 0) {
+    if (button == cheatSequence[0]) {
+      // Both codes begin with Previous. Wait for the second press before
+      // selecting which code is active.
+      cheatCode_ = 3;
+    } else {
+      return false;
+    }
+    cheatStep_ = 1;
+    cheatDeadlineMs_ = context.nowMs + cheatCodeWindowMs;
+    // Partial codes are observational only. The normal game still receives
+    // this button press.
+    return false;
+  }
+
+  if (cheatStep_ == 1 && cheatCode_ == 3) {
+    if (button == cheatSequence[1]) {
+      cheatCode_ = 1;
+    } else if (button == level20CheatSequence[1]) {
+      cheatCode_ = 2;
+    } else {
+      cheatStep_ = 0;
+      cheatCode_ = 0;
+      cheatDeadlineMs_ = 0;
+      return false;
+    }
+    ++cheatStep_;
+    return false;
+  }
+
+  const ControlButton* sequence = cheatCode_ == 1
+      ? cheatSequence : level20CheatSequence;
+  if (button != sequence[cheatStep_]) {
+    cheatStep_ = 0;
+    cheatCode_ = 0;
+    cheatDeadlineMs_ = 0;
+    return false;
+  }
+
+  ++cheatStep_;
+  if (cheatStep_ < 4) return false;
+
+  const uint8_t targetLevel = cheatCode_ == 2 ? 20 : 11;
+  cheatStep_ = 0;
+  cheatCode_ = 0;
+  cheatDeadlineMs_ = 0;
+  startNewGame(context, targetLevel);
+  Serial.print(F("Simon Says cheat accepted: starting level "));
+  Serial.println(targetLevel);
+  return true;
+}
+
 void SimonSaysApp::enterState(AppContext& context, State state) {
   state_ = state;
   stateStartedMs_ = context.nowMs;
-  playerVisualUntilMs_ = 0;
+  if (state != State::FinalNoteGrace) playerVisualUntilMs_ = 0;
   demoGapUntilMs_ = 0;
   activeDemoButton_ = -1;
   activeDemoStartedMs_ = 0;
@@ -162,13 +274,17 @@ void SimonSaysApp::enterState(AppContext& context, State state) {
 
   if (state == State::Attract) {
     context.audio.stop();
+    resetGameSession();
     gameStarted_ = false;
   } else if (state == State::Demo) {
     audioEpochMs_ = context.nowMs + audioStartupLatencyMs;
     if (melody_ != nullptr) startAudio(context, melody_->demoId);
-  } else if (state == State::RoundSuccess) {
+  } else if (state == State::SetClear) {
     audioEpochMs_ = context.nowMs + audioStartupLatencyMs;
     startAudio(context, SimonAudio::levelBeatId);
+  } else if (state == State::LifeLost) {
+    audioEpochMs_ = context.nowMs + audioStartupLatencyMs;
+    startAudio(context, AudioConfig::simonSaysLifeLostTrackId);
   } else if (state == State::GameOver) {
     audioEpochMs_ = context.nowMs + audioStartupLatencyMs;
     startAudio(context, SimonAudio::gameOverId);
@@ -178,14 +294,35 @@ void SimonSaysApp::enterState(AppContext& context, State state) {
   }
 }
 
-void SimonSaysApp::startNewGame(AppContext& context) {
-  context.audio.stop();
+void SimonSaysApp::resetGameSession() {
   level_ = 1;
   completedLevel_ = 0;
   playerCursor_ = 0;
   usedMelodiesMask_ = 0;
   melody_ = nullptr;
-  traditionalSequence_[0] = static_cast<uint8_t>(random(5));
+  lives_ = maximumLives;
+  lifeMask_ = 0x1F;
+  lostLifePipIndex_ = 2;
+  finalNoteButton_ = 0;
+  finalNoteSample_ = 0;
+  cheatStep_ = 0;
+  cheatCode_ = 0;
+  cheatDeadlineMs_ = 0;
+}
+
+void SimonSaysApp::startNewGame(AppContext& context, uint8_t startingLevel) {
+  context.audio.stop();
+  level_ = startingLevel < 1 || startingLevel > maximumLevel
+      ? 1 : startingLevel;
+  completedLevel_ = level_ > 1 ? static_cast<uint8_t>(level_ - 1U) : 0;
+  playerCursor_ = 0;
+  usedMelodiesMask_ = 0;
+  melody_ = nullptr;
+  lives_ = maximumLives;
+  lifeMask_ = 0x1F;
+  if (level_ <= maximumTraditionalLevel) {
+    traditionalSequence_[0] = static_cast<uint8_t>(random(5));
+  }
   gameStarted_ = true;
   Serial.println(F("Simon Says: new game"));
   startLevel(context);
@@ -210,14 +347,23 @@ void SimonSaysApp::startLevel(AppContext& context) {
   enterState(context, State::LevelIndicator);
 }
 
-void SimonSaysApp::startAudio(AppContext& context, uint16_t fileId) {
+bool SimonSaysApp::startAudio(AppContext& context, uint16_t fileId) {
   char filename[13];
   snprintf(filename, sizeof(filename), "%04u.mp3",
            static_cast<unsigned>(fileId));
-  if (!context.audio.play(filename)) {
+  const bool accepted = context.audio.play(filename);
+  if (!accepted) {
     Serial.print(F("Simon Says audio unavailable: "));
     Serial.println(filename);
+  } else if (fileId == SimonAudio::levelBeatId ||
+             fileId == SimonAudio::gameOverId ||
+             fileId == SimonAudio::grandFinaleId ||
+             fileId == AudioConfig::simonSaysLifeLostTrackId ||
+             fileId == AudioConfig::simonSaysEntryTrackId) {
+    Serial.print(F("Simon Says audio accepted: "));
+    Serial.println(filename);
   }
+  return accepted;
 }
 
 void SimonSaysApp::clearPanelAndButtonLeds(AppContext& context) {
@@ -404,6 +550,10 @@ void SimonSaysApp::acceptPlayerButton(AppContext& context, uint8_t button) {
     return;
   }
 
+  // Capture the accepted step before changing the cursor. This is especially
+  // important for the final note, whose visual owns the frame during grace.
+  finalNoteButton_ = button;
+  finalNoteSample_ = sampleId;
   startAudio(context, sampleId);
   playerVisualButton_ = button;
   playerVisualStartedMs_ = context.nowMs;
@@ -413,6 +563,10 @@ void SimonSaysApp::acceptPlayerButton(AppContext& context, uint8_t button) {
   const uint8_t required = level_ <= maximumTraditionalLevel
       ? level_ : (melody_ == nullptr ? 0 : melody_->count);
   if (playerCursor_ >= required) {
+    Serial.print(F("Simon Says final press button="));
+    Serial.print(button + 1);
+    Serial.print(F(" sample="));
+    Serial.println(sampleId);
     finalNoteUntilMs_ = context.nowMs +
         min<uint32_t>(finalNoteGraceMs, max<uint32_t>(100U, gateMs));
     enterState(context, State::FinalNoteGrace);
@@ -420,8 +574,57 @@ void SimonSaysApp::acceptPlayerButton(AppContext& context, uint8_t button) {
 }
 
 void SimonSaysApp::startWrongAnswer(AppContext& context) {
-  Serial.println(F("Simon Says: incorrect answer"));
-  enterState(context, State::GameOver);
+  if (state_ != State::PlayerInput) return;
+  context.audio.stop();
+  playerCursor_ = 0;
+  // Retire one currently-lit location. The order gives a stable die-like
+  // layout while guaranteeing that an extinguished pip never returns.
+  constexpr uint8_t removalOrder[5] = {2, 1, 3, 0, 4};
+  lostLifePipIndex_ = 2;
+  for (uint8_t index = 0; index < 5; ++index) {
+    if (lifeMask_ & (1U << removalOrder[index])) {
+      lostLifePipIndex_ = removalOrder[index];
+      break;
+    }
+  }
+  lifeMask_ &= static_cast<uint8_t>(~(1U << lostLifePipIndex_));
+  if (lives_ > 0) --lives_;
+  Serial.print(F("Simon Says: incorrect answer; lives="));
+  Serial.println(lives_);
+  if (lives_ == 0) {
+    enterState(context, State::GameOver);
+  } else {
+    enterState(context, State::LifeLost);
+  }
+}
+
+void SimonSaysApp::completeCurrentLevel(AppContext& context) {
+  completedLevel_ = level_;
+  const bool setBoundary = level_ == 10 || level_ == 12 || level_ == 15 ||
+                           level_ == 18 || level_ == maximumLevel;
+  if (setBoundary) {
+    Serial.print(F("Simon Says set clear at level "));
+    Serial.println(level_);
+    enterState(context, State::SetClear);
+  } else {
+    Serial.print(F("Simon Says level clear at level "));
+    Serial.println(level_);
+    enterState(context, State::LevelClear);
+  }
+}
+
+void SimonSaysApp::finishSetClear(AppContext& context) {
+  if (recoverLifeOnSetClear && lives_ < maximumLives && level_ < maximumLevel) {
+    ++lives_;
+    Serial.print(F("Simon Says life recovered; lives="));
+    Serial.println(lives_);
+  }
+  if (level_ >= maximumLevel) {
+    enterState(context, State::GrandVictory);
+    return;
+  }
+  ++level_;
+  startLevel(context);
 }
 
 void SimonSaysApp::render(AppContext& context) {
@@ -434,11 +637,13 @@ void SimonSaysApp::render(AppContext& context) {
     case State::PlayerReady: break;
     case State::PlayerInput: renderPlayerInput(context); break;
     case State::FinalNoteGrace: renderPlayerInput(context); break;
-    case State::RoundSuccess: renderLevelBeat(context); break;
+    case State::LevelClear: renderLevelClear(context); break;
+    case State::SetClear: renderSetClear(context); break;
+    case State::LifeLost: renderLifeLost(context); break;
     case State::GameOver: renderGameOver(context); break;
     case State::ScoreSummary:
-      renderTierMarker(context.panel, completedLevel_, completedLevel_,
-                       levelColor(completedLevel_));
+      renderHud(context.panel, completedLevel_, completedLevel_, 0, 255, 5,
+                255);
       break;
     case State::GrandVictory: renderGrandVictory(context); break;
   }
@@ -463,26 +668,16 @@ void SimonSaysApp::renderAttract(AppContext& context) {
 
 void SimonSaysApp::renderLevelIndicator(AppContext& context) {
   const uint32_t elapsed = context.nowMs - stateStartedMs_;
-  const uint8_t count = elapsed < 400U
-      ? static_cast<uint8_t>((static_cast<uint32_t>(level_) * elapsed) / 400U)
+  const uint8_t count = elapsed < levelIndicatorFillMs
+      ? static_cast<uint8_t>((static_cast<uint32_t>(level_) * elapsed) /
+                             levelIndicatorFillMs)
       : level_;
-  renderTierMarker(context.panel, level_, count, levelColor(level_));
+  renderHud(context.panel, level_, count, lifeMask_, 255, 5, 255);
 }
 
 void SimonSaysApp::renderCountdown(AppContext& context) {
-  const uint8_t stage = min<uint8_t>(2, (context.nowMs - stateStartedMs_) / 300U);
-  const int16_t first = 23;
-  const int16_t last = 36;
-  if (stage == 0) {
-    renderBarRange(context.panel, 1, first, last, white);
-    renderBarRange(context.panel, 2, first, last, white);
-    renderBarRange(context.panel, 3, first, last, white);
-  } else if (stage == 1) {
-    renderBarRange(context.panel, 1, first, last, white);
-    renderBarRange(context.panel, 3, first, last, white);
-  } else {
-    renderBarRange(context.panel, 2, first, last, white);
-  }
+  // Countdown timing is retained for the audio/demo schedule, but the former
+  // three white line animation is intentionally removed.
 }
 
 void SimonSaysApp::renderDemo(AppContext& context) {
@@ -490,13 +685,17 @@ void SimonSaysApp::renderDemo(AppContext& context) {
       before(context.nowMs, demoGapUntilMs_)) return;
   const uint32_t elapsed = context.nowMs - activeDemoStartedMs_;
   if (elapsed >= activeDemoGateMs_) return;
+  clearBar(context.panel, static_cast<uint8_t>(activeDemoButton_));
   const float progress = activeDemoGateMs_ == 0 ? 0.0f :
       min<float>(1.0f, static_cast<float>(elapsed) / activeDemoGateMs_);
   renderButtonMotif(context, static_cast<uint8_t>(activeDemoButton_), progress);
 }
 
 void SimonSaysApp::renderPlayerInput(AppContext& context) {
+  // Player Input deliberately has no HUD. Only the accepted button motif is
+  // shown; otherwise the panel remains black while the player is answering.
   if (context.nowMs >= playerVisualUntilMs_) return;
+  clearBar(context.panel, playerVisualButton_);
   const uint32_t duration = playerVisualUntilMs_ - playerVisualStartedMs_;
   const float progress = duration == 0 ? 1.0f : min<float>(
       1.0f, static_cast<float>(context.nowMs - playerVisualStartedMs_) /
@@ -504,22 +703,56 @@ void SimonSaysApp::renderPlayerInput(AppContext& context) {
   renderButtonMotif(context, playerVisualButton_, progress);
 }
 
-void SimonSaysApp::renderLevelBeat(AppContext& context) {
+void SimonSaysApp::renderLevelClear(AppContext& context) {
   const uint32_t elapsed = context.nowMs - stateStartedMs_;
-  uint8_t rows = 0;
-  CRGB color = CRGB(48, 255, 112);
-  if (elapsed >= 420U) {
-    rows = 60;
-    color = mintWhite;
-  } else if (elapsed >= 270U) {
-    rows = 45;
-  } else if (elapsed >= 135U) {
-    rows = 30;
-  } else {
-    rows = 15;
-  }
+  renderHud(context.panel, completedLevel_, completedLevel_, lifeMask_, 255, 5,
+            180);
+  const uint8_t pulse = elapsed < 100U
+      ? 255U
+      : static_cast<uint8_t>(max<int16_t>(0, 255 -
+          static_cast<int16_t>((elapsed - 100U) * 255U / 450U)));
   for (uint8_t bar = 0; bar < 5; ++bar) {
-    renderBarRange(context.panel, bar, 0, rows - 1, color);
+    const CRGB accent = buttonColor(bar);
+    const int16_t center = 29 + ((bar & 1U) ? 3 : -3);
+    renderBarRange(context.panel, bar, center - 2, center + 2,
+                   scaleColor(accent, pulse));
+    renderBarRange(context.panel, bar, center - 8, center - 6,
+                   scaleColor(accent, pulse / 2U));
+    renderBarRange(context.panel, bar, center + 6, center + 8,
+                   scaleColor(accent, pulse / 2U));
+  }
+}
+
+void SimonSaysApp::renderSetClear(AppContext& context) {
+  const uint32_t elapsed = context.nowMs - stateStartedMs_;
+  uint8_t rows = elapsed >= 420U ? 60U :
+      elapsed >= 270U ? 45U : elapsed >= 135U ? 30U : 15U;
+  const CRGB fill = elapsed >= 420U ? mintWhite : CRGB(48, 255, 112);
+  for (uint8_t bar = 0; bar < 5; ++bar) {
+    renderBarRange(context.panel, bar, 0, rows - 1,
+                   scaleColor(fill, elapsed >= 420U ? 230U : 210U));
+    if (rows >= 5) {
+      renderBarRange(context.panel, bar, rows - 5, rows - 1,
+                     scaleColor(buttonColor(bar), 220));
+    }
+  }
+  renderHud(context.panel, completedLevel_, completedLevel_, lifeMask_, 255, 5,
+            180);
+}
+
+void SimonSaysApp::renderLifeLost(AppContext& context) {
+  renderHud(context.panel, level_, level_, lifeMask_, 255, 5, 255);
+  const uint32_t elapsed = context.nowMs - stateStartedMs_;
+  const uint8_t redBrightness = elapsed < 350U
+      ? 255U
+      : static_cast<uint8_t>(max<int16_t>(0, 255 -
+          static_cast<int16_t>((elapsed - 350U) * 255U / 350U)));
+  if (redBrightness != 0) {
+    const DiePip& lostPip = diePips[lostLifePipIndex_];
+    for (int8_t delta = -1; delta <= 1; ++delta) {
+      context.panel.setBarPixel(lostPip.bar, clampRow(lostPip.row + delta),
+                                scaleColor(CRGB(255, 32, 32), redBrightness));
+    }
   }
 }
 
@@ -529,6 +762,7 @@ void SimonSaysApp::renderGameOver(AppContext& context) {
   if (elapsed >= 830U) rows = elapsed >= 1680U ? 0 : 4;
   else if (elapsed >= 510U) rows = 20;
   else if (elapsed >= 250U) rows = 40;
+  if (rows == 0) return;
   for (uint8_t bar = 0; bar < 5; ++bar) {
     renderBarRange(context.panel, bar, 0, rows - 1,
                    scaleColor(CRGB(255, 48, 48),
@@ -666,11 +900,39 @@ void SimonSaysApp::renderBarRange(LedPanel& panel, uint8_t bar, int16_t first,
   }
 }
 
+void SimonSaysApp::renderHud(LedPanel& panel, uint8_t level, uint8_t count,
+                             uint8_t lifeMask, uint8_t earnedBrightness,
+                             uint8_t futureBrightness, uint8_t lifeBrightness) {
+  renderTierMarker(panel, level, count, earnedBrightness, futureBrightness);
+
+  for (uint8_t index = 0; index < 5; ++index) {
+    if (!(lifeMask & (1U << index))) continue;
+    const DiePip& pip = diePips[index];
+    for (int8_t delta = -1; delta <= 1; ++delta) {
+      panel.setBarPixel(pip.bar, clampRow(pip.row + delta),
+                        scaleColor(lifeMagenta, lifeBrightness));
+    }
+  }
+}
+
 void SimonSaysApp::renderTierMarker(LedPanel& panel, uint8_t level,
-                                    uint8_t count, const CRGB& color) {
-  if (level == 0) return;
-  for (uint8_t marker = 0; marker < count; ++marker) {
-    panel.setBarPixel(2, 1U + 3U * marker, color);
+                                    uint8_t count, uint8_t earnedBrightness,
+                                    uint8_t futureBrightness) {
+  const CRGB earned = scaleColor(levelColor(level), earnedBrightness);
+  const CRGB future = scaleColor(hudNeutral, futureBrightness);
+  const uint8_t safeCount = min<uint8_t>(20, count);
+  for (uint8_t marker = 0; marker < 20; ++marker) {
+    const RingSegment& segment = ringSegments[marker];
+    const CRGB color = marker < safeCount ? earned : future;
+    panel.setBarPixel(segment.bar, segment.row, color);
+    panel.setBarPixel(segment.bar, segment.row + 1U, color);
+  }
+}
+
+void SimonSaysApp::clearBar(LedPanel& panel, uint8_t bar) {
+  if (bar >= 5) return;
+  for (uint8_t row = 0; row < 60; ++row) {
+    panel.setBarPixel(bar, row, black);
   }
 }
 
