@@ -14,6 +14,7 @@ bool ButtonInputs::begin(AudioPlayer& audio) {
     stableStates_[index] = rawStates_[index];
     changedStates_[index] = false;
     rawChangedMs_[index] = nowMs;
+    changedAtMs_[index] = nowMs;
   }
   return modeAvailable_;
 }
@@ -31,6 +32,7 @@ void ButtonInputs::update(uint32_t nowMs) {
     if (raw != stableStates_[index] && nowMs - rawChangedMs_[index] >= debounceMs) {
       stableStates_[index] = raw;
       changedStates_[index] = true;
+      changedAtMs_[index] = rawChangedMs_[index];
     }
   }
 }
@@ -41,6 +43,10 @@ bool ButtonInputs::pressed(ControlButton button) const {
 
 bool ButtonInputs::changed(ControlButton button) const {
   return changedStates_[static_cast<uint8_t>(button)];
+}
+
+uint32_t ButtonInputs::changedAt(ControlButton button) const {
+  return changedAtMs_[static_cast<uint8_t>(button)];
 }
 
 bool ButtonInputs::modeInputAvailable() const { return modeAvailable_; }

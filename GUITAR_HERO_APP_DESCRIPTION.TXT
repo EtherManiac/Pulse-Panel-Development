@@ -1,0 +1,294 @@
+PULSE PANEL REVIVAL - GUITAR HERO APP
+======================================
+
+PURPOSE
+-------
+Guitar Hero is App 4 in the full_system application. It uses all five
+physical buttons as independent gameplay inputs. Pressing and holding a button
+creates a colored note on the corresponding vertical LED bar. Releasing the
+button lets that note continue moving toward the bottom of the bar.
+
+The app is intentionally independent of the equalizer, playlist, and Event
+Only visual systems. It owns the panel frame while active and does not use
+music-control behavior for the five gameplay buttons.
+
+
+APP SEQUENCE AND AUDIO
+----------------------
+The normal full_system app sequence is:
+
+  App 1  Equalizer + Event
+  App 2  Playlist + Event
+  App 3  Event Only
+  App 4  Guitar Hero
+  App 5  Simon Says
+
+Guitar Hero starts with the system cue 9000.mp3. During the startup sequence,
+the five three-LED targets appear one lane at a time. After startup, the current
+implementation starts and repeatedly plays 0016.mp3.
+
+The volume slider and shared audio hardware remain under full_system control.
+
+To leave Guitar Hero without changing the gameplay meaning of any button,
+hold Mode + Event together for approximately 2 seconds. The app manager
+consumes this chord and switches to Simon Says (App 5). Simon Says uses the
+same hold gesture to return to App 1.
+
+
+BUTTON-TO-BAR MAPPING
+---------------------
+The five controls are assigned to bars by their enum/index order:
+
+  Bar 0  Event       White
+  Bar 1  Previous    Red
+  Bar 2  Pause/Play  Yellow
+  Bar 3  Next        Green
+  Bar 4  Mode        Blue
+
+This mapping is used for both the button input and the note color. A press on
+one of these buttons starts a note on the matching bar; release ends the held
+portion of that note.
+
+The button indicator LEDs are handled by the shared app manager. Guitar Hero
+does not repurpose the five gameplay buttons or remove any of them from the
+game.
+
+
+PANEL GEOMETRY
+--------------
+The LED panel is treated as five vertical bars of 60 LEDs each:
+
+  Logical bars:       0 through 4
+  LEDs per bar:       60
+  Total addressable:  300
+  Logical position:   0 is the bottom, 59 is the top
+
+Logical position is used throughout the Guitar Hero code, so the visual
+meaning of a row does not change when the physical strip is wired in the
+opposite direction.
+
+
+PHYSICAL PIXEL INDEXING
+-----------------------
+The panel driver converts a logical bar/position pair into the contiguous
+FastLED buffer using:
+
+  physical index = bar * 60 + mapped position
+
+The mapped position is:
+
+  Bar 0: mapped = position
+  Bar 1: mapped = 59 - position
+  Bar 2: mapped = position
+  Bar 3: mapped = 59 - position
+  Bar 4: mapped = position
+
+Therefore the physical strip direction alternates by bar, but callers should
+always use `setBarPixel(bar, logicalPosition, color)` and should not perform
+their own reversal. This keeps position 0 at the physical bottom on every
+bar.
+
+The physical buffer is arranged as five 60-pixel blocks:
+
+  indices   0-59     belong to logical bar 0
+  indices  60-119    belong to logical bar 1
+  indices 120-179    belong to logical bar 2
+  indices 180-239    belong to logical bar 3
+  indices 240-299    belong to logical bar 4
+
+The alternating direction affects the order inside each block, not which bar
+owns the block.
+
+
+STARTUP VISUAL
+--------------
+The startup visual uses the three target rows near the bottom of every bar:
+
+  target logical positions = 4, 5, 6
+
+Position 5 is the sixth LED up from the logical bottom. Positions 4 and 6 are
+the dimmer flanks. This target is deliberately above the bottommost LEDs so it
+remains visible within the panel housing.
+
+Timing:
+
+  0 to 1000 ms       no target lights are shown
+  at 1000 ms         bar 0 shows its three target LEDs
+  every 75 ms        reveal the next three-LED target in bar order 1,2,3,4
+  after 375 ms       all five three-LED targets have appeared
+
+The startup target colors are:
+
+  bar 0: white
+  bar 1: red
+  bar 2: yellow
+  bar 3: green
+  bar 4: blue
+
+The startup visual does not create gameplay notes. It is only a positional
+reference and boot animation.
+
+
+GAMEPLAY NOTE PLACEMENT
+-----------------------
+Each button press creates a pulse slot on its corresponding bar. Multiple
+notes can coexist, including notes on different bars and repeated notes on
+the same bar. Each bar supports up to 16 active pulse slots.
+
+Notes use the same color as their button:
+
+  Event       white
+  Previous   red
+  Pause/Play yellow
+  Next        green
+  Mode        blue
+
+The current Guitar Hero configuration is:
+
+  Travel time:       900 ms from top to bottom
+  Trail length:      3 LEDs
+  Maximum brightness: 200 before the global FastLED brightness setting
+  Growth rate:       approximately 1 body LED per 100 ms while held
+  Direction:         top toward logical position 0 at the bottom
+
+The pulse renderer uses a moving head and a moving tail:
+
+1. On press, the note is spawned at the far end of the bar, logical position
+   59, and becomes held.
+2. While held, the head moves downward toward position 0. The tail remains
+   pinned at position 59, so the lit note grows into the bar from the top.
+3. On release, the tail detaches and follows the head. The completed note
+   continues traveling downward as a finite body.
+4. A three-pixel fading trail follows the tail. Each successive trail pixel is
+   dimmer than the previous one.
+5. Once the moving note and its trail have left the bar, its pulse slot is
+   released and can be reused.
+
+The renderer clears each bar's gameplay pixels at the beginning of every
+frame, then redraws every active pulse. If pulses overlap, the panel uses a
+per-pixel maximum blend, so the brighter contribution remains visible rather
+than being erased by a later note.
+
+
+FRAME RENDERING ORDER
+---------------------
+For each update after startup:
+
+  1. Read debounced button changes.
+  2. Start a pulse on each newly pressed gameplay button.
+  3. End the held pulse on each newly released gameplay button.
+  4. Clear the five bar pixel contents.
+  5. Render all active moving notes and their trails.
+  6. Repaint the five fixed three-LED targets at logical positions 4, 5, and 6.
+  7. Send the composed frame to the LED strip.
+
+The fixed target center and dim flanks are therefore always visible during
+gameplay unless a brighter pulse overlaps them. Pulse pixels are blended by maximum color channel,
+so the target marker does not overwrite a brighter moving note.
+
+
+IMPORTANT IMPLEMENTATION DETAILS
+--------------------------------
+- The five gameplay buttons are `Event`, `Previous`, `PausePlay`, `Next`, and
+  `Mode`, in that order.
+- The four Arduino button inputs are active-low with internal pull-ups.
+- Mode is read through VS1053 GPIO4 by the shared button input module.
+- Button input is debounced for 30 ms.
+- Logical row zero always means the bottom of a bar, independent of serpentine
+  strip wiring.
+- The global default LED brightness is 40, so the pulse brightness value of
+  200 is subsequently affected by the global brightness setting.
+- The app uses fixed-size pulse storage; it does not allocate pulse objects
+  dynamically.
+- Guitar Hero does not use the event overlay compositor used by Apps 1 and 2.
+
+
+SOURCE LOCATIONS
+----------------
+Runtime app implementation:
+  src/apps/runtime_apps.cpp
+  src/apps/runtime_apps.h
+
+Standalone Guitar Hero test application:
+  src/apps/guitar_hero/main.cpp
+
+Pulse/note renderer:
+  src/patterns/triggered_pulse_pattern.cpp
+  src/patterns/triggered_pulse_pattern.h
+
+Panel mapping and physical output:
+  src/led/led_panel.cpp
+  src/led/led_panel.h
+  include/config/led_config.h
+
+Button and pin definitions:
+  src/controls/button_inputs.cpp
+  include/config/pin_config.h
+
+Audio track definitions:
+  include/config/audio_config.h
+
+
+STAGE 1 CHARTED DEMO (CURRENT FULL_SYSTEM APP 4)
+--------------------------------------------------
+The full_system version now uses an App 4-local Stage 1 chart engine after the
+unchanged startup sequence. The original TriggeredPulsePattern remains
+available to the standalone Guitar Hero test target, but full_system Guitar
+Hero uses the charted engine described below.
+
+The demo chart is a fixed, repeatable 17-note sequence. Entries are stored as:
+
+  { hitTimeMs, lane, holdMs }
+
+`hitTimeMs` is relative to the demo epoch, which starts when startup finishes.
+`lane` is 0 through 4 using the mapping above. `holdMs` equal to zero is a tap;
+nonzero values create a sustain. The chart is located in:
+
+  src/patterns/guitar_hero_stage1.cpp
+
+The current chart times and holds are directly editable there. The chart does
+not use music timing, random generation, scoring, health, or extra audio.
+After the final note and its visible material finish, the engine waits about
+1500 ms and repeats the same chart without replaying startup or restarting
+0016.mp3.
+
+The Stage 1 defaults are:
+
+  top-to-target travel: 1500 ms from row 59 to row 5
+  target rows:           4, 5, 6 (including during the startup reveal)
+  side target intensity: approximately 20% of center
+  sustain bands:         disabled by default (Option B)
+  sustain markers:       one brighter leading and trailing body LED
+  tap body:              three solid LEDs plus the existing three-pixel trail
+  success flash:         120 ms
+  failure sequence:      220 ms red target flicker
+  missed-note body:      approximately 12.5% brightness until it exits
+
+To restore the former 900 ms full-bar motion cadence, set
+`GuitarHeroStage1::travelTimeMs` to approximately 824 ms. This is the
+top-to-row-5 equivalent of the former 900 ms top-to-row-0 trip:
+
+  900 * 54 / 59 = approximately 824 ms
+
+Option B is the default sustain style: continuous lane-colored bodies with a
+brighter leading marker and a brighter trailing release marker. The earlier
+periodic-band style remains available by setting `enableSustainBands` to true;
+`enablePressMarker` and `enableReleaseMarker` independently control the two
+endpoint markers in `src/patterns/guitar_hero_stage1.h`. White sustain bodies
+are rendered at approximately 25% brightness to leave clear brightness
+headroom for their markers; white tap bodies and trails use the same reduced
+base brightness. Off-panel trail pixels are not clamped to the
+first visible LED, preventing an apparent stationary white note at the top
+while a note enters the panel.
+
+The input calibration offset is exposed as `inputCalibrationMs` and defaults
+to zero. Button judgments use the debouncer's accepted edge timestamp, not the
+later render frame timestamp.
+
+If multiple notes fail during one delayed update, their red target feedback is
+queued one lane at a time. This keeps failure feedback localized and prevents
+all five targets from flashing red simultaneously.
+Initial tap and sustain presses currently allow ±75 ms around the chart hit
+time. This is judgment-only tolerance: it does not move the note, target LEDs,
+trails, or any other visual. Sustain release judgment continues to use the
+visible release-marker target window.

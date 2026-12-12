@@ -5,7 +5,7 @@
 #include "patterns/legacy_bar_mix_pattern.h"
 #include "patterns/overlay_event_pattern.h"
 #include "patterns/fireworks_event.h"
-#include "patterns/triggered_pulse_pattern.h"
+#include "patterns/guitar_hero_stage1.h"
 #include "playlists/playlist_player.h"
 #include "runtime/app.h"
 #include "apps/simon_says/simon_says_app.h"
@@ -78,9 +78,10 @@ class GuitarHeroApp final : public App {
   static constexpr uint32_t targetLightStepMs = 75;
   static constexpr uint32_t targetRowSequenceMs = 375;
 
-  TriggeredPulsePattern pulses_{900, 3, 200, true, 100, true};
+  GuitarHeroStage1 stage1_;
   uint32_t startupSequenceStartedMs_ = 0;
   bool audioHardwareReady_ = false;
   bool introTrackFinished_ = false;
   bool mainPlaybackStarted_ = false;
+  bool stage1Started_ = false;
 };

@@ -8,14 +8,6 @@
 #include "playlists/audio_meter_playlist.h"
 
 namespace {
-constexpr ControlButton gameplayButtons[] = {
-    ControlButton::Event,
-    ControlButton::Previous,
-    ControlButton::PausePlay,
-    ControlButton::Next,
-    ControlButton::Mode,
-};
-
 constexpr CRGB buttonColors[] = {
     CRGB::White,
     CRGB::Red,
@@ -244,14 +236,13 @@ void GuitarHeroApp::begin(AppContext& context) {
   context.panel.clear();
   randomSeed(analogRead(Pins::audioAnalysisInput) ^ micros());
 
+  introTrackFinished_ = false;
+  stage1Started_ = false;
   audioHardwareReady_ = context.audio.play(AudioConfig::guitarHeroIntroTrack);
   if (!audioHardwareReady_) introTrackFinished_ = true;
 
   startupSequenceStartedMs_ = context.nowMs;
   mainPlaybackStarted_ = false;
-  const VisualContext visualContext{context.nowMs, context.audioState,
-                                    context.controlState};
-  pulses_.begin(context.panel, visualContext);
   context.panel.showIfDirty();
   Serial.println(F("Guitar Hero app started; all five buttons are active."));
 }
@@ -279,33 +270,26 @@ void GuitarHeroApp::update(AppContext& context) {
           gameplayButtonCount,
           1 + (startupElapsedMs - targetRowDelayMs) / targetLightStepMs);
       for (uint8_t bar = 0; bar < litTargets; ++bar) {
+        CRGB side = buttonColors[bar];
+        side.nscale8_video(GuitarHeroStage1::targetSideBrightness);
+        context.panel.setBarPixel(bar, GuitarHeroStage1::targetSideRows, side);
         context.panel.setBarPixel(bar, targetRowPosition, buttonColors[bar]);
+        context.panel.setBarPixel(bar, GuitarHeroStage1::targetOuterRow, side);
       }
       context.panel.showIfDirty();
     }
     return;
   }
 
-  for (ControlButton button : gameplayButtons) {
-    if (!context.buttons.changed(button)) continue;
-    const bool pressed = context.buttons.pressed(button);
-    const uint8_t bar = static_cast<uint8_t>(button);
-    if (pressed) {
-      if (!pulses_.beginHold(bar, buttonColors[bar], context.nowMs)) {
-        Serial.println(F("Pulse queue full; trigger ignored"));
-      }
-    } else {
-      pulses_.endHold(bar, context.nowMs);
-    }
+  if (!stage1Started_) {
+    stage1Started_ = true;
+    stage1_.begin(context.panel, context.buttons, context.nowMs);
+    Serial.println(F("Guitar Hero Stage 1 chart started."));
   }
-
-  const VisualContext visualContext{context.nowMs, context.audioState,
-                                    context.controlState};
-  pulses_.update(context.panel, visualContext);
-  for (uint8_t bar = 0; bar < gameplayButtonCount; ++bar) {
-    context.panel.setBarPixel(bar, targetRowPosition, buttonColors[bar]);
-  }
-  context.panel.showIfDirty();
+  stage1_.update(context.panel, context.buttons, context.nowMs);
 }
 
-void GuitarHeroApp::stop(AppContext& context) { stopCommon(context); }
+void GuitarHeroApp::stop(AppContext& context) {
+  stage1_.stop(context.panel);
+  stopCommon(context);
+}

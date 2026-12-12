@@ -20,6 +20,9 @@ class ButtonInputs {
   void update(uint32_t nowMs);
   bool pressed(ControlButton button) const;
   bool changed(ControlButton button) const;
+  // Timestamp of the raw edge that remained stable through debounce and was
+  // therefore accepted as a changed input. Valid when changed(button) is true.
+  uint32_t changedAt(ControlButton button) const;
   bool modeInputAvailable() const;
 
  private:
@@ -31,5 +34,6 @@ class ButtonInputs {
   bool stableStates_[buttonCount] = {};
   bool changedStates_[buttonCount] = {};
   uint32_t rawChangedMs_[buttonCount] = {};
+  uint32_t changedAtMs_[buttonCount] = {};
   bool modeAvailable_ = false;
 };
