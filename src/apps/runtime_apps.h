@@ -8,6 +8,7 @@
 #include "patterns/triggered_pulse_pattern.h"
 #include "playlists/playlist_player.h"
 #include "runtime/app.h"
+#include "apps/simon_says/simon_says_app.h"
 
 // App 1: audio-level/equalizer-style display plus Event overlay.
 class EqualizerEventApp final : public App {

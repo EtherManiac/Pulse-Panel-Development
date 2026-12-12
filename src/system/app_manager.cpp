@@ -36,7 +36,10 @@ AppManager::AppManager(AudioPlayer& audio, LedPanel& panel,
              true},
             {"Event Only", &eventOnly_, AudioConfig::eventOnlyModeCue, true},
             {"Guitar Hero", &guitarHero_, AudioConfig::guitarHeroModeCue,
-             false}} {}
+             false},
+            // Simon uses the Mode + Event hold from Guitar Hero as its entry
+            // gesture, so it does not need a separate transition cue.
+            {"Simon Says", &simonSays_, nullptr, false}} {}
 
 void AppManager::begin() {
   controls_.begin();
@@ -72,8 +75,12 @@ void AppManager::update(uint32_t nowMs) {
     return;
   }
 
-  if (activeIndex_ + 1 >= appCount && updateGuitarHeroExit(nowMs)) {
-    return;
+  if (activeIndex_ == 3 || activeIndex_ == 4) {
+    const uint8_t targetIndex = activeIndex_ == 3 ? 4 : 0;
+    if (updateHeldExit(nowMs, targetIndex)) return;
+    // Consume the Mode + Event chord while it is being held so Guitar Hero
+    // gameplay and Simon input cannot see the escape gesture as a button press.
+    if (guitarHeroExitHolding_) return;
   }
 
   if (apps_[activeIndex_].modeEnabled &&
@@ -94,13 +101,15 @@ void AppManager::stop() {
 }
 
 void AppManager::updateButtonLeds() {
+  // Simon owns the physical button LEDs for its state-specific feedback.
+  if (activeIndex_ == 4) return;
   for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
     const ControlButton button = static_cast<ControlButton>(index);
     buttonLeds_.set(ledForButton(button), !buttons_.pressed(button));
   }
 }
 
-bool AppManager::updateGuitarHeroExit(uint32_t nowMs) {
+bool AppManager::updateHeldExit(uint32_t nowMs, uint8_t targetIndex) {
   const bool comboPressed =
       buttons_.pressed(ControlButton::Mode) &&
       buttons_.pressed(ControlButton::Event);
@@ -121,7 +130,7 @@ bool AppManager::updateGuitarHeroExit(uint32_t nowMs) {
   if (!guitarHeroExitTriggered_ &&
       nowMs - guitarHeroExitStartedMs_ >= guitarHeroExitHoldMs) {
     guitarHeroExitTriggered_ = true;
-    startTransition(nowMs, 0);
+    startTransition(nowMs, targetIndex);
     return true;
   }
 

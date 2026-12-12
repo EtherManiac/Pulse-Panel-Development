@@ -1,0 +1,17 @@
+file_id,cue_index,onset_ms,visual_phase
+8000,0,0,Rise 1
+8000,1,135,Rise 2
+8000,2,270,Rise 3
+8000,3,420,Final mint-white resolution
+8000,4,1140,End
+8001,0,0,Red full panel
+8001,1,250,Drain 2
+8001,2,510,Drain 3
+8001,3,830,Final dim red fade
+8001,4,1680,End
+8002,0,0,Golden ascent
+8002,1,1818,Harmonic expansion
+8002,2,3636,Dramatic buildup
+8002,3,5568,Climactic flourish
+8002,4,7045,Final chord
+8002,5,9098,End
