@@ -5,6 +5,7 @@
 #include "patterns/legacy_bar_mix_pattern.h"
 #include "patterns/overlay_event_pattern.h"
 #include "patterns/fireworks_event.h"
+#include "patterns/tetris_idle.h"
 #include "patterns/guitar_hero_stage1.h"
 #include "playlists/playlist_player.h"
 #include "runtime/app.h"
@@ -50,8 +51,9 @@ class PlaylistEventApp final : public App {
   uint32_t visualPatternStartedMs_ = 0;
 };
 
-// App 3: audio-synchronized Fireworks Show 9005. The former 20 standalone
-// visual events remain archived in patterns/event_pattern.*.
+// App 3: silent Tetris home screen with audio-synchronized Fireworks Show 9005
+// events. The former 20 standalone visual events remain archived in
+// patterns/event_pattern.*.
 class EventOnlyApp final : public App {
  public:
   void begin(AppContext& context) override;
@@ -59,7 +61,11 @@ class EventOnlyApp final : public App {
   void stop(AppContext& context) override;
 
  private:
+  static constexpr uint32_t idleReturnDelayMs = 15000;
   FireworksEvent fireworks_;
+  TetrisIdleScreen tetrisIdle_;
+  uint32_t lastAcceptedInputMs_ = 0;
+  bool idleStandby_ = false;
 };
 
 // App 4: Guitar Hero. This is the terminal mode in the app cycle, but it still

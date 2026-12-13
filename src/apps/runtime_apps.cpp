@@ -220,13 +220,28 @@ void EventOnlyApp::begin(AppContext& context) {
   context.panel.clear();
   context.panel.clearBarOverlays();
   fireworks_.begin(context.panel);
-  context.panel.show();
-  Serial.println(F("Event Mode: Fireworks Show 9005 ready"));
+  tetrisIdle_.begin(context.panel, context.nowMs);
+  lastAcceptedInputMs_ = context.nowMs;
+  idleStandby_ = false;
+  context.panel.showIfDirty();
+  Serial.println(F("Event Mode: Tetris idle home ready; Fireworks Show 9005 armed"));
 }
 
 void EventOnlyApp::update(AppContext& context) {
+  bool acceptedInput = false;
+  for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
+    const ControlButton button = static_cast<ControlButton>(index);
+    if (context.buttons.changed(button) && context.buttons.pressed(button)) {
+      acceptedInput = true;
+      break;
+    }
+  }
+  if (acceptedInput) lastAcceptedInputMs_ = context.nowMs;
+
   if (context.buttons.changed(ControlButton::Event) &&
       context.buttons.pressed(ControlButton::Event)) {
+    idleStandby_ = true;
+    context.panel.clear();
     if (!fireworks_.active()) {
       const bool audioStarted =
           context.audio.play(AudioConfig::fireworksEventTrack);
@@ -252,12 +267,31 @@ void EventOnlyApp::update(AppContext& context) {
   if (fireworks_.update(context.panel, context.nowMs,
                         context.audio.isPlaying())) {
     Serial.println(F("Fireworks Show 9005 complete"));
+    idleStandby_ = true;
+  }
+
+  if (!fireworks_.active()) {
+    if (idleStandby_) {
+      if (context.nowMs - lastAcceptedInputMs_ >= idleReturnDelayMs) {
+        idleStandby_ = false;
+        tetrisIdle_.begin(context.panel, context.nowMs);
+        Serial.println(F("Event Mode: Tetris idle home resumed"));
+      } else {
+        // Keep the post-event standby frame black until the inactivity delay
+        // has elapsed. Ordinary non-event inputs only reset the timer.
+        context.panel.clear();
+      }
+    } else {
+      tetrisIdle_.update(context.panel, context.nowMs);
+    }
   }
   context.panel.showIfDirty();
 }
 
 void EventOnlyApp::stop(AppContext& context) {
   fireworks_.cancel();
+  tetrisIdle_.stop(context.panel);
+  idleStandby_ = true;
   stopCommon(context);
 }
 
