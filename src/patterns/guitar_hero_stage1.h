@@ -12,6 +12,15 @@
 // uses the supplied Easy five-lane adaptation.
 class GuitarHeroStage1 final {
  public:
+  using NoteChartEntry = GuitarHeroChartNote;
+
+  enum class OutcomeType : uint8_t { Success, Failure, ExtraPress };
+
+  struct Outcome {
+    OutcomeType type = OutcomeType::Failure;
+    uint16_t chartIndex = 0;
+  };
+
   static constexpr uint32_t travelTimeMs = 1500;
   static constexpr int16_t inputCalibrationMs = 0;
   // Existing audio-start offset is retained separately from the reversible
@@ -21,12 +30,25 @@ class GuitarHeroStage1 final {
   static constexpr int16_t systemSyncOffsetMs = 100;
   static constexpr int16_t chartOriginOffsetMs =
       audioStartLatencyMs + systemSyncOffsetMs;
+  // Take Me Out's per-song visual timing experiment. This is not a multiplier
+  // on the device clock or the audio stream. Set the bool false for a 1.0 A/B
+  // build. Other songs provide their own scale explicitly.
+  static constexpr bool useExperimentalChartTimeScale = true;
+  static constexpr uint32_t chartTimeScaleDenominator = 10000;
+  static constexpr uint32_t experimentalChartTimeScaleNumerator = 9982;
+  static constexpr uint32_t takeMeOutChartTimeScaleNumerator =
+      useExperimentalChartTimeScale ? experimentalChartTimeScaleNumerator
+                                    : chartTimeScaleDenominator;
   static constexpr uint32_t preRollMs = travelTimeMs;
-  static constexpr uint32_t songDurationMs = TakeMeOutEasy5Lane::kAudioDurationMs;
-  static constexpr uint32_t lastReleaseMs = TakeMeOutEasy5Lane::kLastReleaseMs;
-  static constexpr uint16_t chartCount =
-      static_cast<uint16_t>(TakeMeOutEasy5Lane::kNoteCount);
   static constexpr uint8_t maxActiveNotes = 32;
+
+  struct ChartDefinition {
+    const NoteChartEntry* notes = nullptr;
+    uint16_t noteCount = 0;
+    uint32_t lastReleaseMs = 0;
+    uint32_t timeScaleNumerator = chartTimeScaleDenominator;
+    uint32_t timeScaleDenominator = chartTimeScaleDenominator;
+  };
 
   // Judgment-only tolerance for initial tap/sustain presses. This does not
   // alter note positions, target LEDs, or rendered visual timing.
@@ -54,13 +76,33 @@ class GuitarHeroStage1 final {
   static constexpr uint8_t failureDim = 32;  // approximately 12.5%
 
   void begin(LedPanel& panel, ButtonInputs& buttons, uint32_t nowMs,
-             uint32_t chartZeroMs);
+             uint32_t chartZeroMs, const ChartDefinition& chart);
   void update(LedPanel& panel, ButtonInputs& buttons, uint32_t nowMs,
               int32_t chartTimeMs);
   void stop(LedPanel& panel);
   void setChartZeroMs(uint32_t chartZeroMs) { chartZeroMs_ = chartZeroMs; }
+  void setStarPowerVisual(bool active, uint8_t colorScale,
+                          uint32_t activationMs);
+  void setStarPowerPhrase(uint16_t firstIndex, uint16_t lastIndex,
+                          bool enabled);
+  uint8_t consumeOutcomes(Outcome* output, uint8_t capacity);
+  uint16_t droppedOutcomeCount() const { return droppedOutcomeCount_; }
   void renderIdle(LedPanel& panel);
   bool isComplete() const { return chartComplete_; }
+  uint16_t chartCount() const { return chart_.noteCount; }
+  uint32_t effectiveLastReleaseMs() const {
+    return scaleChartTimeMs(chart_.lastReleaseMs,
+                            chart_.timeScaleNumerator,
+                            chart_.timeScaleDenominator);
+  }
+  uint32_t chartTimeScaleNumerator() const {
+    return chart_.timeScaleNumerator;
+  }
+  uint32_t activeChartTimeScaleDenominator() const {
+    return chart_.timeScaleDenominator;
+  }
+  static uint32_t scaleChartTimeMs(uint32_t rawTimeMs, uint32_t numerator,
+                                   uint32_t denominator);
 
  private:
   enum class NoteState : uint8_t {
@@ -79,8 +121,6 @@ class GuitarHeroStage1 final {
     Failure,
   };
 
-  using NoteChartEntry = TakeMeOutEasy5Lane::Note;
-
   struct NoteRuntime {
     bool used = false;
     uint16_t chartIndex = 0;
@@ -90,7 +130,9 @@ class GuitarHeroStage1 final {
 
   static constexpr uint8_t laneCount = 5;
 
-  static const NoteChartEntry& chartAt(uint16_t index);
+  const NoteChartEntry& chartAt(uint16_t index) const;
+  uint32_t effectiveHitTimeMs(const NoteChartEntry& note) const;
+  uint32_t effectiveReleaseTimeMs(const NoteChartEntry& note) const;
   void resetChart(ButtonInputs& buttons, uint32_t nowMs);
   void activateSpawnedNotes(int32_t chartTimeMs);
   void processInput(LedPanel& panel, ButtonInputs& buttons, uint32_t nowMs,
@@ -122,6 +164,9 @@ class GuitarHeroStage1 final {
   int8_t allocateNoteSlot(uint16_t chartIndex);
   void releaseNoteSlot(uint8_t slot);
   void updateChartCompletion(int32_t chartTimeMs);
+  void queueOutcome(OutcomeType type, uint16_t chartIndex);
+  bool hasAttributableNote(uint8_t lane, int32_t chartTimeMs) const;
+  void renderPowerSweep(LedPanel& panel, uint32_t nowMs);
   void drawBodyPixel(LedPanel& panel, uint8_t lane, uint16_t row,
                      const CRGB& color);
   void drawTargetPixel(LedPanel& panel, uint8_t lane, uint8_t row,
@@ -134,6 +179,7 @@ class GuitarHeroStage1 final {
   static int32_t signedTimeDelta(uint32_t timestamp, uint32_t reference);
 
   NoteRuntime notes_[maxActiveNotes] = {};
+  ChartDefinition chart_ = {};
   int8_t heldSustainNote_[laneCount] = {-1, -1, -1, -1, -1};
   bool pressLocked_[laneCount] = {};
   Feedback feedback_[laneCount] = {};
@@ -145,4 +191,14 @@ class GuitarHeroStage1 final {
   uint32_t chartZeroMs_ = 0;
   bool chartComplete_ = false;
   bool capacityFaultReported_ = false;
+  static constexpr uint8_t outcomeQueueCapacity = 16;
+  Outcome outcomeQueue_[outcomeQueueCapacity] = {};
+  uint8_t outcomeCount_ = 0;
+  uint16_t droppedOutcomeCount_ = 0;
+  bool starPowerActive_ = false;
+  uint8_t starPowerColorScale_ = 0;
+  uint32_t starPowerActivationMs_ = 0;
+  bool starPowerPhraseEnabled_ = false;
+  uint16_t starPowerPhraseFirst_ = 0;
+  uint16_t starPowerPhraseLast_ = 0;
 };

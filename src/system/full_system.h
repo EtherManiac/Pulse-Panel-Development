@@ -12,6 +12,7 @@ class FullSystem {
   void begin();
   void update();
   void stop();
+  void setGuitarHeroDevelopmentMode(bool enabled);
  private:
   void updateVolumeFromSlider();
 

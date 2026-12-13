@@ -11,6 +11,11 @@ void setup() {
 }
 void loop() {
   if (stopMonitor.update()) systemRunner.stop();
+  bool guitarHeroDevelopmentMode = false;
+  if (stopMonitor.takeGuitarHeroDevelopmentModeChange(
+          guitarHeroDevelopmentMode)) {
+    systemRunner.setGuitarHeroDevelopmentMode(guitarHeroDevelopmentMode);
+  }
   if (stopMonitor.isStopped()) return;
   systemRunner.update();
 }

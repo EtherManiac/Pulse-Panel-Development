@@ -6,6 +6,7 @@
 #include "config/led_config.h"
 #include "config/pin_config.h"
 #include "playlists/audio_meter_playlist.h"
+#include "patterns/free_bird_easy_5lane_chart.h"
 
 namespace {
 constexpr CRGB buttonColors[] = {
@@ -14,6 +15,11 @@ constexpr CRGB buttonColors[] = {
     CRGB::Yellow,
     CRGB::Green,
     CRGB::Blue,
+};
+
+constexpr CRGB guitarHeroMenuColors[] = {
+    CRGB(20, 110, 255),  // Take Me Out
+    CRGB(255, 70, 0),    // Free Bird
 };
 
 constexpr ControlButton guitarHeroCalibrationCode[4] = {
@@ -40,6 +46,11 @@ void stopCommon(AppContext& context) {
   // before the next app begins. Keeping the last frame here prevents a stalled
   // transition cue from leaving the device looking completely dead.
   context.buttonLeds.clear();
+}
+
+CRGB scaledColor(CRGB color, uint8_t scale) {
+  color.nscale8_video(scale);
+  return color;
 }
 
 void updateMusicControls(AppContext& context, ShuffledTrackPlayer& tracks) {
@@ -250,26 +261,83 @@ void EventOnlyApp::stop(AppContext& context) {
   stopCommon(context);
 }
 
+const GuitarHeroApp::SongDescriptor& GuitarHeroApp::songAt(uint8_t index) {
+  static const SongDescriptor catalog[songCount] = {
+      {"Take Me Out", "Franz Ferdinand", AudioConfig::guitarHeroTakeMeOutTrack,
+       AudioConfig::guitarHeroTakeMeOutPreviewTrack, 8700, 8600,
+       TakeMeOutEasy5Lane::kAudioDurationMs,
+       TakeMeOutEasy5Lane::kLastReleaseMs,
+       static_cast<uint16_t>(TakeMeOutEasy5Lane::kNoteCount),
+       TakeMeOutEasy5Lane::kNotes,
+       GuitarHeroStage1::takeMeOutChartTimeScaleNumerator,
+       GuitarHeroStage1::chartTimeScaleDenominator, 6},
+      {"Free Bird", "Lynyrd Skynyrd", AudioConfig::guitarHeroFreeBirdTrack,
+       AudioConfig::guitarHeroFreeBirdPreviewTrack, 8701, 8601,
+       FreeBirdEasy5Lane::kAudioDurationMs,
+       FreeBirdEasy5Lane::kLastReleaseMs,
+       static_cast<uint16_t>(FreeBirdEasy5Lane::kNoteCount),
+       FreeBirdEasy5Lane::kNotes, GuitarHeroStage1::chartTimeScaleDenominator,
+       GuitarHeroStage1::chartTimeScaleDenominator,
+       static_cast<uint8_t>(FreeBirdEasy5Lane::kPhraseCount)},
+  };
+  return catalog[index < songCount ? index : 0];
+}
+
+const GuitarHeroApp::StarPowerPhrase& GuitarHeroApp::phraseAt(
+    uint8_t songIndex, uint8_t phraseIndex) {
+  // Take Me Out has no source MIDI with verified Star Power markers in the
+  // repository; these remain its existing explicit note ranges.
+  static const StarPowerPhrase takeMeOutPhrases[6] = {
+      {72, 79, 31508, 34459},
+      {142, 149, 62178, 65623},
+      {204, 211, 90157, 93462},
+      {290, 297, 129758, 132776},
+      {350, 357, 159969, 163159},
+      {430, 437, 197227, 200715},
+  };
+  // Free Bird phrase times are copied from the supplied CSV. They match the
+  // first onset and final release of each inclusive chart-index range.
+  static const StarPowerPhrase freeBirdPhrases[19] = {
+      {22, 28, 25613, 29561},
+      {65, 71, 51958, 58686},
+      {97, 99, 82628, 84400},
+      {125, 128, 115155, 120916},
+      {162, 169, 141002, 145176},
+      {206, 210, 170394, 173586},
+      {250, 253, 211807, 214965},
+      {273, 276, 234848, 236736},
+      {321, 325, 266118, 268822},
+      {381, 387, 292394, 294847},
+      {466, 469, 322025, 323219},
+      {542, 546, 346430, 347916},
+      {630, 643, 373981, 378901},
+      {669, 673, 387396, 388985},
+      {735, 741, 410984, 412517},
+      {833, 841, 442782, 445888},
+      {901, 910, 467796, 471372},
+      {995, 1003, 503136, 506667},
+      {1063, 1065, 526942, 527732},
+  };
+  if (songIndex == 1) {
+    return freeBirdPhrases[phraseIndex < 19 ? phraseIndex : 0];
+  }
+  return takeMeOutPhrases[phraseIndex < 6 ? phraseIndex : 0];
+}
+
 void GuitarHeroApp::begin(AppContext& context) {
   context.buttonLeds.setSuppressed(false);
+  // App 4 does not depend on the A0 audio-analysis input. Keep the existing
+  // pseudo-random visual seed without touching the audio feedback pin.
+  randomSeed(micros());
+  context.audio.stop();
   context.panel.clear();
-  randomSeed(analogRead(Pins::audioAnalysisInput) ^ micros());
-
-  introTrackFinished_ = false;
-  audioHardwareReady_ = context.audio.play(AudioConfig::guitarHeroIntroTrack);
-  if (!audioHardwareReady_) introTrackFinished_ = true;
-
-  startupSequenceStartedMs_ = context.nowMs;
-  preRollStartedMs_ = 0;
-  songZeroMs_ = 0;
-  replayGapStartedMs_ = 0;
-  audioStartFailureReported_ = false;
-  songSessionState_ = SongSessionState::Waiting;
   calibrationState_ = CalibrationState::Inactive;
   calibrationCodeStep_ = 0;
   calibrationCodeDeadlineMs_ = 0;
-  context.panel.showIfDirty();
-  Serial.println(F("Guitar Hero app started; all five buttons are active."));
+  selectedSong_ = 0;
+  resetGameplay();
+  enterMenu(context, true);
+  Serial.println(F("Guitar Hero app started; song menu ready."));
 }
 
 void GuitarHeroApp::update(AppContext& context) {
@@ -278,22 +346,199 @@ void GuitarHeroApp::update(AppContext& context) {
     return;
   }
 
+  // The calibration implementation remains available in source but its
+  // hidden entry gesture is deliberately unwired for the current firmware.
   if (calibrationEntryEnabled && updateCalibrationEntryCode(context)) return;
 
-  const uint32_t startupElapsedMs = context.nowMs - startupSequenceStartedMs_;
-  const bool startupComplete =
-      startupElapsedMs >= targetRowDelayMs + targetRowSequenceMs;
+  switch (gameState_) {
+    case GameState::SongMenu:
+    case GameState::PreviewPlaying:
+      updateMenu(context);
+      return;
+    case GameState::ConfirmStartup:
+      if (cueFinished(context)) beginStartup(context);
+      return;
+    case GameState::Startup:
+      updateStartup(context);
+      return;
+    case GameState::PreRoll:
+      updatePreRoll(context);
+      return;
+    case GameState::Playing:
+      updateGameplay(context);
+      return;
+    case GameState::Failure:
+      updateFailure(context);
+      return;
+    case GameState::Victory:
+      updateVictory(context);
+      return;
+    case GameState::Rating:
+      updateRating(context);
+      return;
+  }
+}
 
-  if (audioHardwareReady_ && !introTrackFinished_ && !context.audio.isPlaying()) {
+void GuitarHeroApp::stop(AppContext& context) {
+  abortCalibrationForStop();
+  context.audio.stop();
+  stage1_.stop(context.panel);
+  context.buttonLeds.setSuppressed(false);
+  stopCommon(context);
+}
+
+void GuitarHeroApp::updateButtonLeds(AppContext& context) {
+  if (calibrationState_ != CalibrationState::Inactive ||
+      gameState_ == GameState::Failure || gameState_ == GameState::Victory ||
+      gameState_ == GameState::Rating) {
+    context.buttonLeds.clear();
+    return;
+  }
+
+  if (gameState_ == GameState::SongMenu ||
+      gameState_ == GameState::PreviewPlaying ||
+      gameState_ == GameState::ConfirmStartup) {
+    context.buttonLeds.set(ButtonLed::Event, true);
+    context.buttonLeds.set(ButtonLed::Previous, songCount > 1);
+    context.buttonLeds.set(ButtonLed::PausePlay, true);
+    context.buttonLeds.set(ButtonLed::Next, songCount > 1);
+    context.buttonLeds.set(ButtonLed::Mode, false);
+    return;
+  }
+
+  for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
+    const bool on = !context.buttons.pressed(static_cast<ControlButton>(index));
+    context.buttonLeds.set(static_cast<ButtonLed>(index), on);
+  }
+}
+
+void GuitarHeroApp::enterMenu(AppContext& context, bool startPreview) {
+  context.audio.stop();
+  stage1_.stop(context.panel);
+  context.panel.clear();
+  context.panel.clearBarOverlays();
+  gameState_ = GameState::SongMenu;
+  stateStartedMs_ = context.nowMs;
+  inputArmed_ = allButtonsReleased(context);
+  menuPreviewPlaying_ = false;
+  menuPreviewPending_ = startPreview;
+  menuPreviewDueMs_ = context.nowMs;
+  if (startPreview) startMenuPreview(context);
+  renderMenu(context);
+}
+
+void GuitarHeroApp::startMenuPreview(AppContext& context) {
+  menuPreviewPending_ = false;
+  context.audio.stop();
+  menuPreviewPlaying_ = context.audio.play(songAt(selectedSong_).previewTrack);
+  menuPreviewStartedMs_ = context.nowMs;
+  gameState_ = menuPreviewPlaying_ ? GameState::PreviewPlaying
+                                   : GameState::SongMenu;
+  if (!menuPreviewPlaying_) {
+    Serial.println(F("Guitar Hero preview unavailable; menu remains active."));
+  } else {
+    Serial.print(F("Guitar Hero preview started: "));
+    Serial.print(songAt(selectedSong_).previewTrackId);
+    Serial.print(F(".mp3 ("));
+    Serial.print(songAt(selectedSong_).title);
+    Serial.println(F(")"));
+  }
+  renderMenu(context);
+}
+
+void GuitarHeroApp::updateMenu(AppContext& context) {
+  if (gameState_ == GameState::PreviewPlaying &&
+      (!context.audio.isPlaying() ||
+       context.nowMs - menuPreviewStartedMs_ >= menuPreviewTimeoutMs)) {
+    if (context.audio.isPlaying()) context.audio.stop();
+    menuPreviewPlaying_ = false;
+    gameState_ = GameState::SongMenu;
+    Serial.println(F("Guitar Hero preview complete."));
+  }
+
+  if (!inputArmed_) {
+    inputArmed_ = allButtonsReleased(context);
+  }
+
+  if (inputArmed_) {
+    if (context.buttons.changed(ControlButton::Event) &&
+        context.buttons.pressed(ControlButton::Event)) {
+      startMenuPreview(context);
+      return;
+    }
+    if (context.buttons.changed(ControlButton::Previous) &&
+        context.buttons.pressed(ControlButton::Previous) && songCount > 1) {
+      stopMenuPreview(context);
+      selectedSong_ = selectedSong_ == 0 ? songCount - 1 : selectedSong_ - 1;
+      menuPreviewPending_ = true;
+      menuPreviewDueMs_ = context.nowMs + menuPreviewDelayMs;
+    }
+    if (context.buttons.changed(ControlButton::Next) &&
+        context.buttons.pressed(ControlButton::Next) && songCount > 1) {
+      stopMenuPreview(context);
+      selectedSong_ = static_cast<uint8_t>((selectedSong_ + 1) % songCount);
+      menuPreviewPending_ = true;
+      menuPreviewDueMs_ = context.nowMs + menuPreviewDelayMs;
+    }
+    if (context.buttons.changed(ControlButton::PausePlay) &&
+        context.buttons.pressed(ControlButton::PausePlay)) {
+      beginConfirmation(context);
+      return;
+    }
+  }
+
+  if (menuPreviewPending_ &&
+      static_cast<int32_t>(context.nowMs - menuPreviewDueMs_) >= 0) {
+    startMenuPreview(context);
+    return;
+  }
+  renderMenu(context);
+}
+
+void GuitarHeroApp::stopMenuPreview(AppContext& context) {
+  if (menuPreviewPlaying_) context.audio.stop();
+  menuPreviewPlaying_ = false;
+  menuPreviewPending_ = false;
+  gameState_ = GameState::SongMenu;
+}
+
+void GuitarHeroApp::beginConfirmation(AppContext& context) {
+  stopMenuPreview(context);
+  gameState_ = GameState::ConfirmStartup;
+  stateStartedMs_ = context.nowMs;
+  inputArmed_ = false;
+  context.panel.clear();
+  startCue(context, AudioConfig::guitarHeroConfirmTrack);
+  Serial.println(F("Guitar Hero song confirmed; confirmation cue started."));
+}
+
+void GuitarHeroApp::beginStartup(AppContext& context) {
+  context.audio.stop();
+  resetGameplay();
+  gameState_ = GameState::Startup;
+  stateStartedMs_ = context.nowMs;
+  startupSequenceStartedMs_ = context.nowMs;
+  context.panel.clear();
+  startupAudioPlaying_ = context.audio.play(AudioConfig::guitarHeroIntroTrack);
+  introTrackFinished_ = !startupAudioPlaying_;
+  Serial.println(F("Guitar Hero startup cue and target reveal started."));
+}
+
+void GuitarHeroApp::updateStartup(AppContext& context) {
+  if (startupAudioPlaying_ && !context.audio.isPlaying()) {
+    startupAudioPlaying_ = false;
     introTrackFinished_ = true;
     Serial.println(F("Guitar Hero startup track complete"));
   }
 
-  if (!startupComplete) {
-    if (startupElapsedMs >= targetRowDelayMs) {
+  const uint32_t elapsed = context.nowMs - startupSequenceStartedMs_;
+  const bool revealComplete =
+      elapsed >= targetRowDelayMs + targetRowSequenceMs;
+  if (!revealComplete) {
+    if (elapsed >= targetRowDelayMs) {
       const uint8_t litTargets = min<uint8_t>(
           gameplayButtonCount,
-          1 + (startupElapsedMs - targetRowDelayMs) / targetLightStepMs);
+          1 + (elapsed - targetRowDelayMs) / targetLightStepMs);
       for (uint8_t bar = 0; bar < litTargets; ++bar) {
         CRGB side = buttonColors[bar];
         side.nscale8_video(GuitarHeroStage1::targetSideBrightness);
@@ -306,102 +551,501 @@ void GuitarHeroApp::update(AppContext& context) {
     return;
   }
 
-  // Do not start the song or chart until both the visual startup choreography
-  // and the startup cue have completed. The completed target reveal remains
-  // on screen while a longer startup cue finishes.
-  if (!introTrackFinished_) return;
-
-  if (songSessionState_ == SongSessionState::Waiting) {
-    beginSongPreRoll(context);
-    return;
-  }
-
-  if (songSessionState_ == SongSessionState::PreRoll) {
-    const uint32_t preRollElapsed = context.nowMs - preRollStartedMs_;
-    if (preRollElapsed >= GuitarHeroStage1::preRollMs) {
-      // The playback request timestamp is the default song-zero reference.
-      // The existing audio offset and the reversible system synchronization
-      // trial are combined here once, inside the shared chart timeline.
-      songZeroMs_ = addSignedMs(context.nowMs,
-                                GuitarHeroStage1::chartOriginOffsetMs);
-      stage1_.setChartZeroMs(songZeroMs_);
-      const int32_t chartTime =
-          signedTimeDelta(context.nowMs, songZeroMs_);
-      stage1_.update(context.panel, context.buttons, context.nowMs,
-                     chartTime);
-      if (context.audio.play(AudioConfig::guitarHeroMainTrack)) {
-        songSessionState_ = SongSessionState::Playing;
-        Serial.println(F("Guitar Hero Take Me Out Easy playback started."));
-        Serial.print(F("Guitar Hero timing: request_ms="));
-        Serial.print(context.nowMs);
-        Serial.print(F(", chart_origin_ms="));
-        Serial.print(songZeroMs_);
-        Serial.print(F(", audio_offset_ms="));
-        Serial.print(GuitarHeroStage1::audioStartLatencyMs);
-        Serial.print(F(", system_sync_offset_ms="));
-        Serial.print(GuitarHeroStage1::systemSyncOffsetMs);
-        Serial.print(F(", effective_chart_origin_offset_ms="));
-        Serial.println(GuitarHeroStage1::chartOriginOffsetMs);
-      } else {
-        if (!audioStartFailureReported_) {
-          Serial.println(F("Guitar Hero 0016.mp3 failed to start; retrying after gap."));
-          audioStartFailureReported_ = true;
-        }
-        beginReplayGap(context);
-      }
-    } else {
-      stage1_.update(
-          context.panel, context.buttons, context.nowMs,
-          signedTimeDelta(context.nowMs, songZeroMs_));
-    }
-    return;
-  }
-
-  if (songSessionState_ == SongSessionState::Playing) {
-    const int32_t chartTime = signedTimeDelta(context.nowMs, songZeroMs_);
-    stage1_.update(context.panel, context.buttons, context.nowMs, chartTime);
-    if (!context.audio.isPlaying()) {
-      if (stage1_.isComplete()) {
-        Serial.println(F("Guitar Hero Take Me Out Easy playback and chart complete."));
-      } else {
-        Serial.println(F("Guitar Hero audio ended before chart completion."));
-      }
-      beginReplayGap(context);
-    }
-    return;
-  }
-
-  if (songSessionState_ == SongSessionState::ReplayGap) {
-    stage1_.renderIdle(context.panel);
-    if (context.nowMs - replayGapStartedMs_ >= replayGapMs) {
-      beginSongPreRoll(context);
-    }
-  }
-}
-
-void GuitarHeroApp::stop(AppContext& context) {
-  abortCalibrationForStop();
-  stage1_.stop(context.panel);
-  context.buttonLeds.setSuppressed(false);
-  stopCommon(context);
+  if (introTrackFinished_) beginSongPreRoll(context);
 }
 
 void GuitarHeroApp::beginSongPreRoll(AppContext& context) {
+  const SongDescriptor& song = songAt(selectedSong_);
   preRollStartedMs_ = context.nowMs;
   songZeroMs_ = addSignedMs(
       context.nowMs + GuitarHeroStage1::preRollMs,
       GuitarHeroStage1::chartOriginOffsetMs);
   audioStartFailureReported_ = false;
-  songSessionState_ = SongSessionState::PreRoll;
-  stage1_.begin(context.panel, context.buttons, context.nowMs, songZeroMs_);
-  Serial.println(F("Guitar Hero Take Me Out Easy visual pre-roll started."));
+  gameState_ = GameState::PreRoll;
+  stateStartedMs_ = context.nowMs;
+  stage1_.setStarPowerVisual(false, 0, context.nowMs);
+  stage1_.setStarPowerPhrase(0, 0, false);
+  const GuitarHeroStage1::ChartDefinition chart = {
+      song.chartNotes, song.chartCount, song.lastReleaseMs,
+      song.chartTimeScaleNumerator, song.chartTimeScaleDenominator};
+  stage1_.begin(context.panel, context.buttons, context.nowMs, songZeroMs_,
+                chart);
+  Serial.print(F("Guitar Hero "));
+  Serial.print(song.title);
+  Serial.println(F(" visual pre-roll started."));
 }
 
-void GuitarHeroApp::beginReplayGap(AppContext& context) {
+void GuitarHeroApp::updatePreRoll(AppContext& context) {
+  const SongDescriptor& song = songAt(selectedSong_);
+  stage1_.setStarPowerVisual(false, 0, context.nowMs);
+  stage1_.setStarPowerPhrase(0, 0, false);
+  stage1_.update(context.panel, context.buttons, context.nowMs,
+                 signedTimeDelta(context.nowMs, songZeroMs_));
+  if (context.nowMs - preRollStartedMs_ < GuitarHeroStage1::preRollMs) return;
+
+  songZeroMs_ = addSignedMs(context.nowMs,
+                            GuitarHeroStage1::chartOriginOffsetMs);
+  stage1_.setChartZeroMs(songZeroMs_);
+  const int32_t chartTime = signedTimeDelta(context.nowMs, songZeroMs_);
+  stage1_.update(context.panel, context.buttons, context.nowMs, chartTime);
+  if (!context.audio.play(song.fullTrack)) {
+    Serial.println(F("Guitar Hero full-song playback failed; returning to menu."));
+    enterMenu(context, true);
+    return;
+  }
+  gameState_ = GameState::Playing;
+  stateStartedMs_ = context.nowMs;
+  Serial.print(F("Guitar Hero playback started: song="));
+  Serial.print(song.title);
+  Serial.print(F(", full_track_id="));
+  Serial.print(song.fullTrackId);
+  Serial.print(F(", chart_count="));
+  Serial.print(song.chartCount);
+  Serial.print(F(", timing_request_ms="));
+  Serial.print(context.nowMs);
+  Serial.print(F(", chart_origin_ms="));
+  Serial.print(songZeroMs_);
+  Serial.print(F(", audio_offset_ms="));
+  Serial.print(GuitarHeroStage1::audioStartLatencyMs);
+  Serial.print(F(", system_sync_offset_ms="));
+  Serial.print(GuitarHeroStage1::systemSyncOffsetMs);
+  Serial.print(F(", effective_chart_origin_offset_ms="));
+  Serial.print(GuitarHeroStage1::chartOriginOffsetMs);
+  Serial.print(F(", chart_time_scale="));
+  Serial.print(song.chartTimeScaleNumerator);
+  Serial.print(F("/"));
+  Serial.println(song.chartTimeScaleDenominator);
+}
+
+void GuitarHeroApp::updateGameplay(AppContext& context) {
+  const int32_t chartTime = signedTimeDelta(context.nowMs, songZeroMs_);
+  updateStarPowerVisual(context);
+  stage1_.update(context.panel, context.buttons, context.nowMs, chartTime);
+  consumeGameplayOutcomes(context);
+  if (health_ == 0 && !developmentMode_) {
+    beginFailure(context);
+    return;
+  }
+
+  if (!context.audio.isPlaying()) {
+    playbackEndedMs_ = context.nowMs;
+    if (stage1_.isComplete() &&
+        chartTime >= static_cast<int32_t>(stage1_.effectiveLastReleaseMs())) {
+      beginVictory(context);
+    } else {
+      Serial.println(F("Guitar Hero playback ended before chart completion; returning to menu."));
+      enterMenu(context, true);
+    }
+  }
+}
+
+void GuitarHeroApp::beginFailure(AppContext& context) {
   context.audio.stop();
   stage1_.stop(context.panel);
-  replayGapStartedMs_ = context.nowMs;
-  songSessionState_ = SongSessionState::ReplayGap;
+  starPowerActive_ = false;
+  gameState_ = GameState::Failure;
+  stateStartedMs_ = context.nowMs;
+  inputArmed_ = false;
+  startCue(context, AudioConfig::guitarHeroFailureTrack);
+  Serial.println(F("Guitar Hero failure: health reached zero."));
+}
+
+void GuitarHeroApp::beginVictory(AppContext& context) {
+  context.audio.stop();
+  stage1_.stop(context.panel);
+  starPowerActive_ = false;
+  gameState_ = GameState::Victory;
+  stateStartedMs_ = context.nowMs;
+  inputArmed_ = false;
+  startCue(context, AudioConfig::guitarHeroVictoryTrack);
+  Serial.println(F("Guitar Hero victory: full chart completed."));
+}
+
+void GuitarHeroApp::beginRating(AppContext& context) {
+  gameState_ = GameState::Rating;
+  stateStartedMs_ = context.nowMs;
+  inputArmed_ = false;
+  startCue(context, AudioConfig::guitarHeroRatingTrack);
+  renderRating(context);
+}
+
+void GuitarHeroApp::updateFailure(AppContext& context) {
+  renderFailure(context);
+  if (context.nowMs - stateStartedMs_ >= failureAnimationMs &&
+      cueFinished(context)) {
+    enterMenu(context, true);
+  }
+}
+
+void GuitarHeroApp::updateVictory(AppContext& context) {
+  renderVictory(context);
+  if (context.nowMs - stateStartedMs_ >= victoryAnimationMs &&
+      cueFinished(context)) {
+    beginRating(context);
+  }
+}
+
+void GuitarHeroApp::updateRating(AppContext& context) {
+  renderRating(context);
+  const uint32_t elapsed = context.nowMs - stateStartedMs_;
+  if (elapsed >= ratingFlourishMs && !resultsLogged_) {
+    resultsLogged_ = true;
+    Serial.print(F("Guitar Hero result: score="));
+    Serial.print(score_);
+    Serial.print(F(", successes="));
+    Serial.print(successfulNotes_);
+    Serial.print(F(", misses="));
+    Serial.print(missedNotes_);
+    Serial.print(F(", extras="));
+    Serial.print(extraPresses_);
+    Serial.print(F(", accuracy="));
+    Serial.print(successfulNotes_);
+    Serial.print(F("/"));
+    Serial.print(resolvedNotes_);
+    Serial.print(F(", stars="));
+    Serial.print(ratingStars());
+    Serial.print(F(", max_streak="));
+    Serial.println(maxStreak_);
+  }
+  if (elapsed >= ratingFlourishMs + ratingHoldMs && cueFinished(context)) {
+    enterMenu(context, true);
+  }
+}
+
+bool GuitarHeroApp::startCue(AppContext& context, const char* filename) {
+  context.audio.stop();
+  cueStartedMs_ = context.nowMs;
+  cuePlaying_ = context.audio.play(filename);
+  if (!cuePlaying_) {
+    Serial.print(F("Guitar Hero cue failed: "));
+    Serial.println(filename);
+  }
+  return cuePlaying_;
+}
+
+bool GuitarHeroApp::cueFinished(const AppContext& context) const {
+  if (!cuePlaying_ || !context.audio.isPlaying()) return true;
+  uint32_t timeoutMs = 8000;
+  if (gameState_ == GameState::ConfirmStartup) timeoutMs = 5000;
+  else if (gameState_ == GameState::Failure) timeoutMs = 4500;
+  else if (gameState_ == GameState::Rating) timeoutMs = 4000;
+  return context.nowMs - cueStartedMs_ >= timeoutMs;
+}
+
+bool GuitarHeroApp::allButtonsReleased(const AppContext& context) const {
+  for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
+    if (context.buttons.pressed(static_cast<ControlButton>(index))) return false;
+  }
+  return true;
+}
+
+void GuitarHeroApp::resetGameplay() {
+  health_ = maximumHealth;
+  resolvedNotes_ = 0;
+  successfulNotes_ = 0;
+  missedNotes_ = 0;
+  extraPresses_ = 0;
+  score_ = 0;
+  streak_ = 0;
+  maxStreak_ = 0;
+  playbackEndedMs_ = 0;
+  for (uint8_t index = 0; index < maxStarPowerPhrases; ++index) {
+    phraseProgress_[index] = 0;
+    phraseFailed_[index] = false;
+    phraseSkipped_[index] = false;
+  }
+  starPowerActive_ = false;
+  starPowerStartedMs_ = 0;
+  starPowerStartedChartMs_ = 0;
+  activePhrase_ = 0;
+  droppedOutcomeCount_ = 0;
+  resultsLogged_ = false;
+}
+
+void GuitarHeroApp::consumeGameplayOutcomes(AppContext& context) {
+  GuitarHeroStage1::Outcome outcomes[16];
+  const uint8_t count = stage1_.consumeOutcomes(outcomes, 16);
+  for (uint8_t index = 0; index < count; ++index) {
+    const GuitarHeroStage1::Outcome& outcome = outcomes[index];
+    switch (outcome.type) {
+      case GuitarHeroStage1::OutcomeType::Success:
+        applySuccess(context, outcome.chartIndex);
+        break;
+      case GuitarHeroStage1::OutcomeType::Failure:
+        applyFailure(outcome.chartIndex);
+        break;
+      case GuitarHeroStage1::OutcomeType::ExtraPress:
+        applyExtraPress();
+        break;
+    }
+  }
+  droppedOutcomeCount_ = stage1_.droppedOutcomeCount();
+}
+
+void GuitarHeroApp::applySuccess(AppContext& context, uint16_t chartIndex) {
+  ++resolvedNotes_;
+  ++successfulNotes_;
+  const uint16_t gain = starPowerActive_ ? starPowerHitHealthGain
+                                         : hitHealthGain;
+  health_ = min<uint16_t>(maximumHealth, health_ + gain);
+  score_ += starPowerActive_ ? 200UL : 100UL;
+  ++streak_;
+  maxStreak_ = max<uint16_t>(maxStreak_, streak_);
+  if (updateStarPowerPhrase(chartIndex, true) && !starPowerActive_) {
+    activateStarPower(context);
+  }
+}
+
+void GuitarHeroApp::applyFailure(uint16_t chartIndex) {
+  ++resolvedNotes_;
+  ++missedNotes_;
+  health_ = health_ > missHealthLoss ? health_ - missHealthLoss : 0;
+  streak_ = 0;
+  updateStarPowerPhrase(chartIndex, false);
+}
+
+void GuitarHeroApp::applyExtraPress() {
+  ++extraPresses_;
+  health_ = health_ > extraPressHealthLoss ? health_ - extraPressHealthLoss : 0;
+  streak_ = 0;
+}
+
+bool GuitarHeroApp::updateStarPowerPhrase(uint16_t chartIndex, bool success) {
+  const uint8_t phraseCount = songAt(selectedSong_).phraseCount;
+  for (uint8_t index = 0; index < phraseCount; ++index) {
+    const StarPowerPhrase& phrase = phraseAt(selectedSong_, index);
+    if (chartIndex < phrase.firstChartIndex ||
+        chartIndex > phrase.lastChartIndex) {
+      continue;
+    }
+
+    if (starPowerActive_) {
+      phraseSkipped_[index] = true;
+      return false;
+    }
+    if (!success || phraseFailed_[index] || phraseSkipped_[index]) {
+      phraseFailed_[index] = true;
+      return false;
+    }
+
+    const uint8_t expected = static_cast<uint8_t>(
+        phrase.firstChartIndex + phraseProgress_[index]);
+    if (chartIndex != expected) {
+      phraseFailed_[index] = true;
+      return false;
+    }
+
+    ++phraseProgress_[index];
+    const uint8_t length = static_cast<uint8_t>(
+        phrase.lastChartIndex - phrase.firstChartIndex + 1U);
+    return phraseProgress_[index] >= length;
+  }
+  return false;
+}
+
+void GuitarHeroApp::activateStarPower(AppContext& context) {
+  starPowerActive_ = true;
+  starPowerStartedMs_ = context.nowMs;
+  starPowerStartedChartMs_ = signedTimeDelta(context.nowMs, songZeroMs_);
+  activePhrase_ = 0;
+  stage1_.setStarPowerVisual(true, 255, context.nowMs);
+  stage1_.setStarPowerPhrase(0, 0, false);
+  Serial.print(F("Guitar Hero Star Power activated at chart_ms="));
+  Serial.println(starPowerStartedChartMs_);
+}
+
+void GuitarHeroApp::updateStarPowerVisual(AppContext& context) {
+  const int32_t chartTime = signedTimeDelta(context.nowMs, songZeroMs_);
+  if (starPowerActive_) {
+    const int32_t elapsed = chartTime - starPowerStartedChartMs_;
+    if (elapsed >= 10000) {
+      starPowerActive_ = false;
+      stage1_.setStarPowerVisual(false, 0, context.nowMs);
+      Serial.println(F("Guitar Hero Star Power expired."));
+    } else {
+      uint8_t scale = 255;
+      if (elapsed >= 8000) {
+        scale = static_cast<uint8_t>((10000 - elapsed) * 255L / 2000L);
+      }
+      stage1_.setStarPowerVisual(true, scale, context.nowMs);
+      stage1_.setStarPowerPhrase(0, 0, false);
+      return;
+    }
+  }
+
+  bool phraseVisible = false;
+  const SongDescriptor& song = songAt(selectedSong_);
+  for (uint8_t index = 0; index < song.phraseCount; ++index) {
+    const StarPowerPhrase& phrase = phraseAt(selectedSong_, index);
+    const int32_t leadIn = static_cast<int32_t>(
+        GuitarHeroStage1::scaleChartTimeMs(
+            phrase.firstTimeMs, song.chartTimeScaleNumerator,
+            song.chartTimeScaleDenominator)) -
+        GuitarHeroStage1::travelTimeMs;
+    if (!phraseFailed_[index] && !phraseSkipped_[index] &&
+        chartTime >= leadIn &&
+        chartTime <= static_cast<int32_t>(
+                         GuitarHeroStage1::scaleChartTimeMs(
+                             phrase.lastTimeMs, song.chartTimeScaleNumerator,
+                             song.chartTimeScaleDenominator) +
+                         700U)) {
+      activePhrase_ = index;
+      stage1_.setStarPowerPhrase(phrase.firstChartIndex,
+                                 phrase.lastChartIndex, true);
+      phraseVisible = true;
+      break;
+    }
+  }
+  if (!phraseVisible) {
+    activePhrase_ = 0;
+    stage1_.setStarPowerPhrase(0, 0, false);
+  }
+  stage1_.setStarPowerVisual(false, 0, context.nowMs);
+}
+
+uint8_t GuitarHeroApp::ratingStars() const {
+  if (resolvedNotes_ == 0) return 1;
+  const uint32_t successes = successfulNotes_;
+  const uint32_t total = resolvedNotes_;
+  if (successes * 100UL < total * 60UL) return 1;
+  if (successes * 100UL < total * 70UL) return 2;
+  if (successes * 100UL < total * 80UL) return 3;
+  if (successes * 100UL < total * 95UL) return 4;
+  return 5;
+}
+
+void GuitarHeroApp::renderBarRange(LedPanel& panel, uint8_t bar,
+                                   int16_t first, int16_t last,
+                                   const CRGB& color) {
+  if (bar >= LedConfig::barCount || first > last || last < 0 || first >= 60) {
+    return;
+  }
+  first = max<int16_t>(0, first);
+  last = min<int16_t>(59, last);
+  for (int16_t row = first; row <= last; ++row) {
+    panel.setBarPixel(bar, static_cast<uint16_t>(row), color);
+  }
+}
+
+void GuitarHeroApp::renderMenu(AppContext& context) {
+  context.panel.clear();
+  for (uint8_t index = 0; index < songCount; ++index) {
+    // Each song gets its own bar.  This keeps Free Bird beside Take Me Out
+    // instead of placing the second song underneath the first one.
+    const uint8_t bar = index;
+    const int16_t center = 30;
+    const bool selected = index == selectedSong_;
+    const int16_t halfHeight = selected ? 7 : 2;
+    CRGB color = guitarHeroMenuColors[index];
+    if (!selected) {
+      // Keep unselected songs visible as solid, distinct color blocks while
+      // leaving a single white boundary LED above and below each block.
+      color.nscale8_video(150);
+      renderBarRange(context.panel, bar, center - halfHeight,
+                     center + halfHeight, color);
+      context.panel.setBarPixel(bar, static_cast<uint16_t>(center - halfHeight - 1),
+                                CRGB::White);
+      context.panel.setBarPixel(bar, static_cast<uint16_t>(center + halfHeight + 1),
+                                CRGB::White);
+      continue;
+    }
+
+    if (selected && menuPreviewPlaying_) {
+      const uint8_t pulse = static_cast<uint8_t>(
+          185U + ((context.nowMs / 12U + index * 29U) % 70U));
+      color.nscale8_video(pulse);
+    }
+    renderBarRange(context.panel, bar, center - halfHeight,
+                   center + halfHeight, color);
+  }
+  context.panel.showIfDirty();
+}
+
+void GuitarHeroApp::renderFailure(AppContext& context) {
+  context.panel.clear();
+  const uint32_t elapsed = context.nowMs - stateStartedMs_;
+  if (elapsed < 250U) {
+    const uint8_t scale = static_cast<uint8_t>(255U - elapsed * 80U / 250U);
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      renderBarRange(context.panel, bar, 0, 59,
+                     CRGB(255, 24, 20).nscale8(scale));
+    }
+  } else if (elapsed < 1450U) {
+    const uint32_t collapse = elapsed - 250U;
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      const int16_t front = 59 - static_cast<int16_t>(
+          min<uint32_t>(59U, (collapse + bar * 60U) * 59U / 1200U));
+      renderBarRange(context.panel, bar, 0, front,
+                     bar & 1U ? CRGB(255, 48, 15) : CRGB(220, 18, 12));
+    }
+  } else if (elapsed < failureAnimationMs) {
+    const uint8_t fade = static_cast<uint8_t>(
+        max<int32_t>(0, 255 - static_cast<int32_t>(
+            (elapsed - 1450U) * 255U / (failureAnimationMs - 1450U))));
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      for (uint8_t ember = 0; ember < 4; ++ember) {
+        const uint8_t row = static_cast<uint8_t>(2U + ember * 5U +
+            ((elapsed / 90U + bar * 7U + ember * 11U) % 5U));
+        context.panel.setBarPixel(bar, row,
+                                   CRGB(255, 65, 10).nscale8_video(fade));
+      }
+    }
+  }
+  context.panel.showIfDirty();
+}
+
+void GuitarHeroApp::renderVictory(AppContext& context) {
+  context.panel.clear();
+  const uint32_t elapsed = context.nowMs - stateStartedMs_;
+  const CRGB gold(255, 165, 20);
+  if (elapsed < 700U) {
+    const uint8_t scale = static_cast<uint8_t>(elapsed * 255U / 700U);
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      renderBarRange(context.panel, bar, 4, 6, scaledColor(gold, scale));
+      context.panel.setBarPixel(bar, 5, CRGB::White);
+    }
+  } else if (elapsed < 2400U) {
+    const uint32_t phase = elapsed - 700U;
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      const int16_t head = 5 + static_cast<int16_t>(phase * 55U / 1700U) -
+                           abs(static_cast<int16_t>(bar) - 2) * 3;
+      const CRGB rocket = buttonColors[bar];
+      renderBarRange(context.panel, bar, head - 5, head, rocket);
+      renderBarRange(context.panel, bar, head - 1, head, CRGB::White);
+    }
+  } else if (elapsed < 3900U) {
+    const uint32_t phase = elapsed - 2400U;
+    const uint8_t pulse = static_cast<uint8_t>(150U + (phase / 80U % 2U) * 70U);
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      renderBarRange(context.panel, bar, 18, 42, scaledColor(gold, pulse));
+      renderBarRange(context.panel, bar, 28, 32, CRGB::White);
+      context.panel.setBarPixel(bar, 8U + ((phase / 110U + bar * 3U) % 45U),
+                                buttonColors[(bar + phase / 160U) % 5U]);
+    }
+  } else {
+    const uint8_t fade = static_cast<uint8_t>(
+        max<int32_t>(0, 255 - static_cast<int32_t>(
+            (elapsed - 3900U) * 255U / (victoryAnimationMs - 3900U))));
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      renderBarRange(context.panel, bar, 22, 37, scaledColor(gold, fade));
+      renderBarRange(context.panel, bar, 28, 31, scaledColor(CRGB::White, fade));
+    }
+  }
+  context.panel.showIfDirty();
+}
+
+void GuitarHeroApp::renderRating(AppContext& context) {
+  context.panel.clear();
+  const uint8_t stars = ratingStars();
+  const uint32_t elapsed = context.nowMs - stateStartedMs_;
+  const uint8_t reveal = min<uint8_t>(5, static_cast<uint8_t>(elapsed / 330U + 1U));
+  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+    const bool earned = bar < stars && bar < reveal;
+    const CRGB color = earned ? CRGB(255, 170, 20) : CRGB(38, 32, 20);
+    renderBarRange(context.panel, bar, 23, 37, color);
+    if (earned) renderBarRange(context.panel, bar, 29, 31, CRGB::White);
+  }
+  context.panel.showIfDirty();
 }
 
 uint32_t GuitarHeroApp::addSignedMs(uint32_t timestamp, int16_t offset) {

@@ -19,6 +19,7 @@ class AppManager {
   void begin();
   void update(uint32_t nowMs);
   void stop();
+  void setGuitarHeroDevelopmentMode(bool enabled);
 
  private:
   static constexpr uint8_t appCount = 5;

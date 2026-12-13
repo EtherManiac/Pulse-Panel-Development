@@ -70,6 +70,8 @@ class GuitarHeroApp final : public App {
   void begin(AppContext& context) override;
   void update(AppContext& context) override;
   void stop(AppContext& context) override;
+  void updateButtonLeds(AppContext& context);
+  void setDevelopmentMode(bool enabled) { developmentMode_ = enabled; }
 
  private:
   static constexpr uint8_t gameplayButtonCount = 5;
@@ -77,10 +79,22 @@ class GuitarHeroApp final : public App {
   static constexpr uint32_t targetRowDelayMs = 1000;
   static constexpr uint32_t targetLightStepMs = 75;
   static constexpr uint32_t targetRowSequenceMs = 375;
-  static constexpr uint32_t replayGapMs = 1500;
   // Calibration remains implemented for later development, but its hidden
   // entry gesture is intentionally disconnected from normal App 4 gameplay.
   static constexpr bool calibrationEntryEnabled = false;
+  static constexpr uint8_t songCount = 2;
+  static constexpr uint8_t maxStarPowerPhrases = 19;
+  static constexpr uint32_t menuPreviewDelayMs = 350;
+  static constexpr uint32_t menuPreviewTimeoutMs = 20000;
+  static constexpr uint32_t failureAnimationMs = 2650;
+  static constexpr uint32_t victoryAnimationMs = 5800;
+  static constexpr uint32_t ratingFlourishMs = 1650;
+  static constexpr uint32_t ratingHoldMs = 2000;
+  static constexpr uint16_t maximumHealth = 1000;
+  static constexpr uint16_t hitHealthGain = 15;
+  static constexpr uint16_t starPowerHitHealthGain = 30;
+  static constexpr uint16_t missHealthLoss = 40;
+  static constexpr uint16_t extraPressHealthLoss = 10;
   static constexpr uint32_t calibrationCodeWindowMs = 1500;
   static constexpr uint16_t calibrationExpectedClickCount = 108;
   static constexpr uint8_t calibrationCountInClickCount = 8;
@@ -92,11 +106,39 @@ class GuitarHeroApp final : public App {
   static constexpr uint16_t calibrationMaxPresses = 512;
   static constexpr uint8_t calibrationClockResolutionUs = 4;
 
-  enum class SongSessionState : uint8_t {
-    Waiting,
+  enum class GameState : uint8_t {
+    SongMenu,
+    PreviewPlaying,
+    ConfirmStartup,
+    Startup,
     PreRoll,
     Playing,
-    ReplayGap,
+    Failure,
+    Victory,
+    Rating,
+  };
+
+  struct SongDescriptor {
+    const char* title;
+    const char* artist;
+    const char* fullTrack;
+    const char* previewTrack;
+    uint16_t fullTrackId;
+    uint16_t previewTrackId;
+    uint32_t durationMs;
+    uint32_t lastReleaseMs;
+    uint16_t chartCount;
+    const GuitarHeroStage1::NoteChartEntry* chartNotes;
+    uint32_t chartTimeScaleNumerator;
+    uint32_t chartTimeScaleDenominator;
+    uint8_t phraseCount;
+  };
+
+  struct StarPowerPhrase {
+    uint16_t firstChartIndex;
+    uint16_t lastChartIndex;
+    uint32_t firstTimeMs;
+    uint32_t lastTimeMs;
   };
 
   enum class CalibrationState : uint8_t {
@@ -126,8 +168,43 @@ class GuitarHeroApp final : public App {
     bool rawAvailable = false;
   };
 
+  void enterMenu(AppContext& context, bool startPreview);
+  void startMenuPreview(AppContext& context);
+  void updateMenu(AppContext& context);
+  void beginConfirmation(AppContext& context);
+  void beginStartup(AppContext& context);
+  void updateStartup(AppContext& context);
   void beginSongPreRoll(AppContext& context);
-  void beginReplayGap(AppContext& context);
+  void updatePreRoll(AppContext& context);
+  void updateGameplay(AppContext& context);
+  void beginFailure(AppContext& context);
+  void beginVictory(AppContext& context);
+  void beginRating(AppContext& context);
+  void updateFailure(AppContext& context);
+  void updateVictory(AppContext& context);
+  void updateRating(AppContext& context);
+  void renderMenu(AppContext& context);
+  void renderFailure(AppContext& context);
+  void renderVictory(AppContext& context);
+  void renderRating(AppContext& context);
+  void renderBarRange(LedPanel& panel, uint8_t bar, int16_t first,
+                      int16_t last, const CRGB& color);
+  void resetGameplay();
+  void consumeGameplayOutcomes(AppContext& context);
+  void applySuccess(AppContext& context, uint16_t chartIndex);
+  void applyFailure(uint16_t chartIndex);
+  void applyExtraPress();
+  bool updateStarPowerPhrase(uint16_t chartIndex, bool success);
+  void activateStarPower(AppContext& context);
+  void updateStarPowerVisual(AppContext& context);
+  uint8_t ratingStars() const;
+  bool startCue(AppContext& context, const char* filename);
+  bool cueFinished(const AppContext& context) const;
+  void stopMenuPreview(AppContext& context);
+  bool allButtonsReleased(const AppContext& context) const;
+  static const SongDescriptor& songAt(uint8_t index);
+  static const StarPowerPhrase& phraseAt(uint8_t songIndex,
+                                         uint8_t phraseIndex);
   bool updateCalibrationEntryCode(AppContext& context);
   void enterCalibration(AppContext& context);
   void updateCalibration(AppContext& context);
@@ -151,14 +228,41 @@ class GuitarHeroApp final : public App {
   static int32_t signedTimeDelta(uint32_t timestamp, uint32_t reference);
 
   GuitarHeroStage1 stage1_;
+  GameState gameState_ = GameState::SongMenu;
+  uint8_t selectedSong_ = 0;
+  bool inputArmed_ = false;
+  bool menuPreviewPlaying_ = false;
+  bool menuPreviewPending_ = false;
+  uint32_t menuPreviewDueMs_ = 0;
+  uint32_t menuPreviewStartedMs_ = 0;
+  uint32_t stateStartedMs_ = 0;
+  uint32_t cueStartedMs_ = 0;
+  bool cuePlaying_ = false;
+  bool startupAudioPlaying_ = false;
   uint32_t startupSequenceStartedMs_ = 0;
   uint32_t preRollStartedMs_ = 0;
   uint32_t songZeroMs_ = 0;
-  uint32_t replayGapStartedMs_ = 0;
-  bool audioHardwareReady_ = false;
   bool introTrackFinished_ = false;
   bool audioStartFailureReported_ = false;
-  SongSessionState songSessionState_ = SongSessionState::Waiting;
+  uint16_t health_ = maximumHealth;
+  uint16_t resolvedNotes_ = 0;
+  uint16_t successfulNotes_ = 0;
+  uint16_t missedNotes_ = 0;
+  uint16_t extraPresses_ = 0;
+  uint32_t score_ = 0;
+  uint16_t streak_ = 0;
+  uint16_t maxStreak_ = 0;
+  uint32_t playbackEndedMs_ = 0;
+  uint8_t phraseProgress_[maxStarPowerPhrases] = {};
+  bool phraseFailed_[maxStarPowerPhrases] = {};
+  bool phraseSkipped_[maxStarPowerPhrases] = {};
+  bool starPowerActive_ = false;
+  uint32_t starPowerStartedMs_ = 0;
+  int32_t starPowerStartedChartMs_ = 0;
+  uint8_t activePhrase_ = 0;
+  uint16_t droppedOutcomeCount_ = 0;
+  bool resultsLogged_ = false;
+  bool developmentMode_ = false;
   CalibrationState calibrationState_ = CalibrationState::Inactive;
   CalibrationStatus calibrationStatus_ = CalibrationStatus::Complete;
   uint8_t calibrationCodeStep_ = 0;

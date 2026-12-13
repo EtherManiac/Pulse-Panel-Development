@@ -100,9 +100,17 @@ void AppManager::stop() {
   clearOutputs();
 }
 
+void AppManager::setGuitarHeroDevelopmentMode(bool enabled) {
+  guitarHero_.setDevelopmentMode(enabled);
+}
+
 void AppManager::updateButtonLeds() {
   // Simon owns the physical button LEDs for its state-specific feedback.
   if (activeIndex_ == 4) return;
+  if (activeIndex_ == 3) {
+    guitarHero_.updateButtonLeds(context_);
+    return;
+  }
   if (buttonLeds_.suppressed()) {
     buttonLeds_.clear();
     return;

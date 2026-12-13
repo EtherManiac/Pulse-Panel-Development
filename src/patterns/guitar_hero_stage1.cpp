@@ -16,18 +16,48 @@ constexpr CRGB kLaneColors[] = {
 constexpr CRGB kSuccessCenter(255, 245, 220);
 constexpr CRGB kSuccessSide(255, 35, 0);
 constexpr CRGB kFailure(255, 0, 0);
+constexpr CRGB kStarPowerNote(40, 220, 255);
+constexpr CRGB kStarPowerHighlight(200, 245, 255);
+constexpr CRGB kStarPowerPhrase(255, 25, 210);
+constexpr CRGB kStarPowerPhraseHighlight(255, 200, 245);
 
-static_assert(GuitarHeroStage1::chartCount == 490,
+static_assert(TakeMeOutEasy5Lane::kNoteCount == 490,
               "Take Me Out Easy five-lane chart count changed");
 }  // namespace
 
 const GuitarHeroStage1::NoteChartEntry& GuitarHeroStage1::chartAt(
-    uint16_t index) {
-  return TakeMeOutEasy5Lane::kNotes[index];
+    uint16_t index) const {
+  return chart_.notes[index];
+}
+
+uint32_t GuitarHeroStage1::scaleChartTimeMs(uint32_t rawTimeMs,
+                                            uint32_t numerator,
+                                            uint32_t denominator) {
+  if (denominator == 0) return rawTimeMs;
+  return static_cast<uint32_t>(
+      (static_cast<uint64_t>(rawTimeMs) * numerator + denominator / 2U) /
+      denominator);
+}
+
+uint32_t GuitarHeroStage1::effectiveHitTimeMs(
+    const NoteChartEntry& note) const {
+  return scaleChartTimeMs(note.hitTimeMs, chart_.timeScaleNumerator,
+                          chart_.timeScaleDenominator);
+}
+
+uint32_t GuitarHeroStage1::effectiveReleaseTimeMs(
+    const NoteChartEntry& note) const {
+  // Scale the raw endpoint, rather than scaling a rounded duration. This
+  // keeps onset and release on one mapping and avoids accumulated rounding.
+  return scaleChartTimeMs(note.hitTimeMs + note.holdMs,
+                          chart_.timeScaleNumerator,
+                          chart_.timeScaleDenominator);
 }
 
 void GuitarHeroStage1::begin(LedPanel& panel, ButtonInputs& buttons,
-                             uint32_t nowMs, uint32_t chartZeroMs) {
+                             uint32_t nowMs, uint32_t chartZeroMs,
+                             const ChartDefinition& chart) {
+  chart_ = chart;
   chartZeroMs_ = chartZeroMs;
   resetChart(buttons, nowMs);
   render(panel, signedTimeDelta(nowMs, chartZeroMs_), nowMs);
@@ -54,6 +84,14 @@ void GuitarHeroStage1::resetChart(ButtonInputs& buttons, uint32_t nowMs) {
   chartComplete_ = false;
   capacityFaultReported_ = false;
   pendingFailureMask_ = 0;
+  outcomeCount_ = 0;
+  droppedOutcomeCount_ = 0;
+  starPowerActive_ = false;
+  starPowerColorScale_ = 0;
+  starPowerActivationMs_ = 0;
+  starPowerPhraseEnabled_ = false;
+  starPowerPhraseFirst_ = 0;
+  starPowerPhraseLast_ = 0;
   for (uint8_t slot = 0; slot < maxActiveNotes; ++slot) {
     notes_[slot] = NoteRuntime{};
   }
@@ -80,10 +118,10 @@ void GuitarHeroStage1::update(LedPanel& panel, ButtonInputs& buttons,
 }
 
 void GuitarHeroStage1::activateSpawnedNotes(int32_t chartTimeMs) {
-  while (nextChartIndex_ < chartCount) {
+  while (nextChartIndex_ < chart_.noteCount) {
     const NoteChartEntry& note = chartAt(nextChartIndex_);
     if (chartTimeMs + static_cast<int32_t>(travelTimeMs) <
-        static_cast<int32_t>(note.hitTimeMs)) {
+        static_cast<int32_t>(effectiveHitTimeMs(note))) {
       break;
     }
 
@@ -121,10 +159,17 @@ void GuitarHeroStage1::processInput(LedPanel& panel, ButtonInputs& buttons,
 }
 
 void GuitarHeroStage1::handlePress(LedPanel&, uint8_t lane,
-                                   int32_t chartTimeMs, uint32_t nowMs) {
+                                    int32_t chartTimeMs, uint32_t nowMs) {
   if (heldSustainNote_[lane] >= 0) return;
   const int8_t slot = findEligibleNote(lane, chartTimeMs);
-  if (slot < 0) return;
+  if (slot < 0) {
+    // Do not double-penalize a press that is plausibly an early/late attempt
+    // on an active note; that note will receive its normal terminal outcome.
+    if (!hasAttributableNote(lane, chartTimeMs)) {
+      queueOutcome(OutcomeType::ExtraPress, 0xFFFF);
+    }
+    return;
+  }
 
   NoteRuntime& runtime = notes_[slot];
   const NoteChartEntry& note = chartAt(runtime.chartIndex);
@@ -133,14 +178,15 @@ void GuitarHeroStage1::handlePress(LedPanel&, uint8_t lane,
     runtime.captureCutOffset = max(
         0.0f, 6.5f - headPosition(note, chartTimeMs));
     setFeedback(lane, Feedback::Success, nowMs);
+    queueOutcome(OutcomeType::Success, runtime.chartIndex);
     return;
   }
 
   runtime.state = NoteState::CapturedSustain;
   runtime.captureCutOffset = max(
       0.0f, 6.5f - headPosition(note, chartTimeMs));
-  heldSustainNote_[lane] = slot;
-  setFeedback(lane, Feedback::Success, nowMs);
+    heldSustainNote_[lane] = slot;
+    setFeedback(lane, Feedback::Success, nowMs);
 }
 
 void GuitarHeroStage1::handleRelease(uint8_t lane, int32_t chartTimeMs,
@@ -157,6 +203,7 @@ void GuitarHeroStage1::handleRelease(uint8_t lane, int32_t chartTimeMs,
   if (inTargetWindow(releasePosition)) {
     runtime.state = NoteState::ReleasedSuccess;
     setFeedback(lane, Feedback::ReleaseSuccess, nowMs);
+    queueOutcome(OutcomeType::Success, runtime.chartIndex);
   } else {
     markFailed(static_cast<uint8_t>(slot), chartTimeMs, nowMs, true);
   }
@@ -172,8 +219,8 @@ int8_t GuitarHeroStage1::findEligibleNote(uint8_t lane,
     const NoteChartEntry& note = chartAt(runtime.chartIndex);
     if (note.lane != lane) continue;
 
-    const int32_t timingError = chartTimeMs -
-                                 static_cast<int32_t>(note.hitTimeMs);
+    const int32_t timingError =
+        chartTimeMs - static_cast<int32_t>(effectiveHitTimeMs(note));
     if (timingError > static_cast<int32_t>(initialHitWindowMs) ||
         timingError < -static_cast<int32_t>(initialHitWindowMs)) {
       continue;
@@ -235,11 +282,13 @@ void GuitarHeroStage1::markFailed(uint8_t slot, int32_t chartTimeMs,
   }
   runtime.state = NoteState::Failed;
   setFeedback(lane, Feedback::Failure, nowMs);
+  queueOutcome(OutcomeType::Failure, runtime.chartIndex);
 }
 
 void GuitarHeroStage1::render(LedPanel& panel, int32_t chartTimeMs,
                               uint32_t nowMs) {
   panel.clear();
+  renderPowerSweep(panel, nowMs);
   renderTargets(panel, nowMs);
   for (uint8_t slot = 0; slot < maxActiveNotes; ++slot) {
     if (notes_[slot].used) renderNote(panel, slot, chartTimeMs);
@@ -266,7 +315,14 @@ void GuitarHeroStage1::renderNote(LedPanel& panel, uint8_t slot,
                                runtime.state == NoteState::CapturedSustain ||
                                runtime.state == NoteState::ReleasedSuccess;
   const bool failed = runtime.state == NoteState::Failed;
-  CRGB bodyColor = laneColor(note.lane);
+  const bool phraseNote = starPowerPhraseEnabled_ &&
+                          runtime.chartIndex >= starPowerPhraseFirst_ &&
+                          runtime.chartIndex <= starPowerPhraseLast_;
+  CRGB bodyColor = phraseNote ? kStarPowerPhrase : laneColor(note.lane);
+  if (starPowerActive_) {
+    bodyColor = CRGB::blend(kStarPowerNote, bodyColor,
+                            static_cast<uint8_t>(255U - starPowerColorScale_));
+  }
   if (failed) bodyColor.nscale8_video(failureDim);
 
   for (uint16_t row = firstRow; row <= lastRow &&
@@ -288,11 +344,19 @@ void GuitarHeroStage1::renderNote(LedPanel& panel, uint8_t slot,
       const bool isReleaseMarker = row == nearestRow(bodyEnd);
       if ((enablePressMarker && isPressMarker) ||
           (enableReleaseMarker && isReleaseMarker)) {
-        pixel = markerColor(note.lane);
+        pixel = phraseNote ? kStarPowerPhraseHighlight : markerColor(note.lane);
+        if (starPowerActive_) {
+          pixel = CRGB::blend(kStarPowerHighlight, pixel,
+                              static_cast<uint8_t>(255U - starPowerColorScale_));
+        }
         if (failed) pixel.nscale8_video(failureDim);
       }
     } else if (note.lane == 0 && row == nearestRow(headY)) {
-      pixel = markerColor(note.lane);
+      pixel = phraseNote ? kStarPowerPhraseHighlight : markerColor(note.lane);
+      if (starPowerActive_) {
+        pixel = CRGB::blend(kStarPowerHighlight, pixel,
+                            static_cast<uint8_t>(255U - starPowerColorScale_));
+      }
       if (failed) pixel.nscale8_video(failureDim);
     }
     drawBodyPixel(panel, note.lane, row, pixel);
@@ -313,6 +377,46 @@ void GuitarHeroStage1::renderNote(LedPanel& panel, uint8_t slot,
     if (note.lane == 0) pixel.nscale8_video(whiteSustainBodyBrightness);
     pixel.nscale8_video(brightness);
     drawBodyPixel(panel, note.lane, row, pixel);
+  }
+}
+
+void GuitarHeroStage1::setStarPowerVisual(bool active, uint8_t colorScale,
+                                           uint32_t activationMs) {
+  starPowerActive_ = active;
+  starPowerColorScale_ = active ? colorScale : 0;
+  if (active) starPowerActivationMs_ = activationMs;
+}
+
+void GuitarHeroStage1::setStarPowerPhrase(uint16_t firstIndex,
+                                          uint16_t lastIndex, bool enabled) {
+  starPowerPhraseEnabled_ = enabled;
+  starPowerPhraseFirst_ = firstIndex;
+  starPowerPhraseLast_ = lastIndex;
+}
+
+uint8_t GuitarHeroStage1::consumeOutcomes(Outcome* output, uint8_t capacity) {
+  const uint8_t count = min<uint8_t>(capacity, outcomeCount_);
+  for (uint8_t index = 0; index < count; ++index) output[index] = outcomeQueue_[index];
+  for (uint8_t index = count; index < outcomeCount_; ++index) {
+    outcomeQueue_[index - count] = outcomeQueue_[index];
+  }
+  outcomeCount_ = static_cast<uint8_t>(outcomeCount_ - count);
+  return count;
+}
+
+void GuitarHeroStage1::renderPowerSweep(LedPanel& panel, uint32_t nowMs) {
+  if (!starPowerActive_) return;
+  const uint32_t elapsed = nowMs - starPowerActivationMs_;
+  if (elapsed >= 300U) return;
+  const uint8_t center = static_cast<uint8_t>((elapsed * 59U) / 300U);
+  for (uint8_t bar = 0; bar < laneCount; ++bar) {
+    for (int8_t offset = -1; offset <= 1; ++offset) {
+      const int16_t row = static_cast<int16_t>(center) + offset;
+      if (row < 0 || row >= LedConfig::ledsPerBar) continue;
+      CRGB color(12, 80, 100);
+      color.nscale8_video(offset == 0 ? 150 : 70);
+      panel.setBarPixel(bar, static_cast<uint16_t>(row), color);
+    }
   }
 }
 
@@ -403,8 +507,8 @@ void GuitarHeroStage1::serviceFailureFeedback(uint32_t nowMs) {
 
 float GuitarHeroStage1::headPosition(const NoteChartEntry& note,
                                      int32_t chartTimeMs) const {
-  const int32_t relativeMs = static_cast<int32_t>(note.hitTimeMs) -
-                              chartTimeMs;
+  const int32_t relativeMs =
+      static_cast<int32_t>(effectiveHitTimeMs(note)) - chartTimeMs;
   return static_cast<float>(targetCenterRow) +
          (54.0f * static_cast<float>(relativeMs)) /
              static_cast<float>(travelTimeMs);
@@ -412,8 +516,7 @@ float GuitarHeroStage1::headPosition(const NoteChartEntry& note,
 
 float GuitarHeroStage1::trailingPosition(const NoteChartEntry& note,
                                          int32_t chartTimeMs) const {
-  const int64_t releaseTime = static_cast<int64_t>(note.hitTimeMs) +
-                               note.holdMs;
+  const int64_t releaseTime = effectiveReleaseTimeMs(note);
   const int64_t relativeMs = releaseTime - chartTimeMs;
   return static_cast<float>(targetCenterRow) +
          (54.0f * static_cast<float>(relativeMs)) /
@@ -465,11 +568,37 @@ void GuitarHeroStage1::releaseNoteSlot(uint8_t slot) {
 }
 
 void GuitarHeroStage1::updateChartCompletion(int32_t chartTimeMs) {
-  if (chartComplete_ || nextChartIndex_ < chartCount ||
-      activeSlotCount_ != 0 || chartTimeMs < static_cast<int32_t>(lastReleaseMs)) {
+  if (chartComplete_ || nextChartIndex_ < chart_.noteCount ||
+      activeSlotCount_ != 0 ||
+      chartTimeMs < static_cast<int32_t>(effectiveLastReleaseMs())) {
     return;
   }
   chartComplete_ = true;
+}
+
+void GuitarHeroStage1::queueOutcome(OutcomeType type, uint16_t chartIndex) {
+  if (outcomeCount_ >= outcomeQueueCapacity) {
+    ++droppedOutcomeCount_;
+    return;
+  }
+  outcomeQueue_[outcomeCount_++] = Outcome{type, chartIndex};
+}
+
+bool GuitarHeroStage1::hasAttributableNote(uint8_t lane,
+                                           int32_t chartTimeMs) const {
+  static constexpr int32_t attributionWindowMs = 300;
+  for (uint8_t slot = 0; slot < maxActiveNotes; ++slot) {
+    const NoteRuntime& runtime = notes_[slot];
+    if (!runtime.used || runtime.state != NoteState::Active) continue;
+    const NoteChartEntry& note = chartAt(runtime.chartIndex);
+    if (note.lane != lane) continue;
+    const int32_t error =
+        chartTimeMs - static_cast<int32_t>(effectiveHitTimeMs(note));
+    if (error >= -attributionWindowMs && error <= attributionWindowMs) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void GuitarHeroStage1::drawBodyPixel(LedPanel& panel, uint8_t lane,

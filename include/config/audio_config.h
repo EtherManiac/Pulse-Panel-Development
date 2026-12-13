@@ -23,7 +23,16 @@ constexpr uint16_t systemTrackLast = 9999;
 
 // Guitar Hero startup cue played while the five lights appear.
 constexpr char guitarHeroIntroTrack[] = "9000.mp3";
-constexpr char guitarHeroMainTrack[] = "0016.mp3";
+// App 4 full-song allocations. 0016.mp3 remains available on the SD card;
+// the user copies it to 8700.mp3 for the migrated App 4 catalog.
+constexpr char guitarHeroTakeMeOutTrack[] = "8700.mp3";
+constexpr char guitarHeroFreeBirdTrack[] = "8701.mp3";
+constexpr char guitarHeroConfirmTrack[] = "8500.mp3";
+constexpr char guitarHeroFailureTrack[] = "8501.mp3";
+constexpr char guitarHeroVictoryTrack[] = "8502.mp3";
+constexpr char guitarHeroRatingTrack[] = "8503.mp3";
+constexpr char guitarHeroTakeMeOutPreviewTrack[] = "8600.mp3";
+constexpr char guitarHeroFreeBirdPreviewTrack[] = "8601.mp3";
 constexpr char fireworksEventTrack[] = "9005.mp3";
 constexpr uint16_t simonSaysEntryTrackId = 9006;
 constexpr uint16_t simonSaysLifeLostTrackId = 8003;

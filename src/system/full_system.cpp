@@ -43,3 +43,7 @@ void FullSystem::updateVolumeFromSlider() {
 }
 
 void FullSystem::stop() { appManager_.stop(); }
+
+void FullSystem::setGuitarHeroDevelopmentMode(bool enabled) {
+  appManager_.setGuitarHeroDevelopmentMode(enabled);
+}

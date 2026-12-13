@@ -23,12 +23,18 @@ The normal full_system app sequence is:
   App 4  Guitar Hero
   App 5  Simon Says
 
-Guitar Hero starts with the system cue 9000.mp3. During the startup sequence,
-the five three-LED targets appear one lane at a time. After startup, the
-current implementation runs a silent visual pre-roll, starts 0016.mp3 once,
-and keeps its chart on the same song session clock. After the song and final
-chart material finish, it waits approximately 1500 ms and replays the same
-song without replaying the startup cue.
+On entry, AppManager plays 9004.mp3 once. Guitar Hero then opens its song
+menu and automatically previews the selected song with the music-only
+8600.mp3 clip. Pause/Play confirms the selected song. The separate 8500.mp3
+confirmation sting plays first, followed by the original 9000.mp3 startup cue
+and the existing five-target reveal. After the reveal, a silent visual
+pre-roll starts 0016.mp3 exactly once. There is no automatic replay.
+
+After a failed run, the app plays 8501.mp3 and returns to the same menu
+selection. After a completed run, it plays 8502.mp3, shows the victory
+animation, then plays 8503.mp3 while revealing the final rating. The rating
+remains visible briefly before returning to the menu and restarting the music
+preview.
 
 The volume slider and shared audio hardware remain under full_system control.
 
@@ -257,8 +263,8 @@ active in App 4.
 The session uses a silent visual pre-roll equal to the 1500 ms travel time,
 then requests `0016.mp3` once. Chart time is calculated from the song-start
 reference rather than from app entry or the first note spawn. The same song is
-replayed after its audio and final visible chart material finish, with a short
-gap and a fresh chart state.
+not automatically replayed after its audio and final visible chart material
+finish. The same song remains selected and must be confirmed again.
 
 The Stage 2 session defaults are:
 
@@ -271,6 +277,76 @@ The Stage 2 session defaults are:
   success flash:         120 ms
   failure sequence:      220 ms red target flicker
   missed-note body:      approximately 12.5% brightness until it exits
+
+
+FULL GAME STATE FLOW
+--------------------
+The full_system App 4 state machine is nonblocking and fixed-memory:
+
+  SONG_MENU -> PREVIEW_PLAYING -> CONFIRM_STARTUP -> STARTUP -> PRE_ROLL
+             -> PLAYING -> VICTORY -> RATING -> SONG_MENU
+                                      \\-> FAILURE -> SONG_MENU
+
+The catalog is a compile-time table designed for up to ten songs, with one
+real entry currently enabled: Take Me Out by Franz Ferdinand. The menu has
+two possible slots per bar centered at logical rows 38 and 21; only real
+catalog entries are drawn. The one-song catalog therefore uses only the upper
+slot on bar 0. The selected slot is approximately 15 LEDs tall in that
+lane's color with a white center; unselected slots are dim neutral markers.
+Previous and Next are harmless no-ops while the catalog contains one song.
+Event replays the selected preview. Mode alone has no menu action.
+
+Gameplay keeps health, score, streak, hit/miss counts, and accuracy internally;
+none of those values are rendered as a HUD. Health starts at 1000 fixed-point
+units. A completed success adds 15, a miss removes 40, and an unattributable
+fresh press removes 10. Health is clamped to 0..1000 and zero immediately
+enters the failure state. Success scores 100 points, or 200 while Star Power
+is active. Accuracy is successful completed notes divided by resolved chart
+notes; extra presses are excluded from that denominator.
+
+The six current explicit Star Power phrase ranges use existing Easy-chart
+indices and were selected because no verified source MIDI marker data is in
+the repository:
+
+  72-79    31508-34459 ms
+  142-149  62178-65623 ms
+  204-211  90157-93462 ms
+  290-297  129758-132776 ms
+  350-357  159969-163159 ms
+  430-437  197227-200715 ms
+
+Each phrase must be completed in order, including any sustain release, or it
+is failed with no partial credit. A completed phrase activates ten seconds of
+Star Power: phrase notes are magenta, active notes are electric light blue,
+the activation includes a short blue sweep, and the final two seconds fade
+the note color back toward its normal lane palette. Targets and localized
+hit/miss feedback remain unchanged. Star Power does not interrupt or add
+audio, does not stack, and is cleared on restart, failure, victory, and exit.
+
+Result ratings use exact integer thresholds: below 60% = one star, 60 to
+below 70 = two, 70 to below 80 = three, 80 to below 95 = four, and 95% or
+better = five. Results are logged once over Serial after the rating flourish.
+
+The Mode + Event hold exit gesture remains owned by AppManager and works from
+the menu, preview, startup, pre-roll, gameplay, and result states. It has
+priority over ordinary App 4 input. Calibration remains implemented in the
+source but is intentionally unwired by `calibrationEntryEnabled = false`.
+
+
+DEVELOPMENT MODE
+----------------
+The full-system serial monitor accepts these line commands at 115200 baud:
+
+  gh dev on       Disable health-zero song failure
+  gh dev off      Restore normal health-zero failure
+  gh dev status   Print the current setting
+
+Development mode does not change note timing, hit judgment, visuals, scoring,
+accuracy, Star Power, or normal victory detection. Misses and extra presses
+still reduce the internal health value, but reaching zero does not leave the
+song. The setting persists until `gh dev off` or a board reset. The command is
+handled cooperatively by the existing serial stop monitor, so `r`, `x`, and
+`off` continue to work.
 
 Option B is the default sustain style: continuous lane-colored bodies with a
 brighter leading marker and a brighter trailing release marker. The earlier
@@ -385,3 +461,32 @@ The current audio API does not expose a genuine decoder first-feed timestamp,
 so that metadata field is intentionally blank. The normal timeline origin is
 the same playback request/accepted-return reference used by App 4, with the
 existing `audioStartLatencyMs` reported separately.
+
+
+SONG 2: FREE BIRD
+-----------------
+App 4 now has a second selectable song. The menu order is:
+
+  1. Take Me Out - 8700.mp3, preview 8600.mp3
+  2. Free Bird - 8701.mp3, preview 8601.mp3
+
+The user must copy the existing 0016.mp3 to 8700.mp3 and place the supplied
+Free Bird full song at 8701.mp3. The supplied music-only preview is 8601.mp3.
+Firmware does not copy, rename, or verify SD-card files. The original 0016.mp3
+may remain on the card for other uses.
+
+Free Bird uses the supplied Easy five-lane chart with 1098 events and 267
+sustains. Its raw chart ends at a 537994 ms release while the MP3 duration is
+550452 ms; the final audio outro therefore continues after the last note until
+the actual audio EOF. It has 19 authored Star Power phrases, retained as
+zero-based inclusive chart ranges.
+
+Both songs use the shared +100 ms system synchronization origin exactly once.
+Take Me Out retains its selectable 9982/10000 experimental chart scale. Free
+Bird starts at 10000/10000 and does not inherit the Take Me Out scale. The
+selected song's chart pointer, note count, timing scale, phrase state, health,
+score, streak, sustain state, and clock are reset when a new game begins.
+
+At playback start, Serial reports the selected title, full-track ID, chart
+count, chart origin, shared offsets, and selected scale. No timing-critical
+per-frame logging was added.

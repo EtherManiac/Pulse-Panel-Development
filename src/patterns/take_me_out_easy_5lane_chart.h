@@ -1,11 +1,13 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+
+#include "patterns/guitar_hero_chart_types.h"
 // App 4: Easy PART GUITAR chart, adapted to five panel lanes.
 // hitTimeMs is relative to decoded 0016.mp3 sample zero; holdMs=0 is a tap.
 // No extra onsets or chords; lane remapping is intentional.
 namespace TakeMeOutEasy5Lane {
-struct Note { uint32_t hitTimeMs; uint16_t holdMs; uint8_t lane; };
+using Note = GuitarHeroChartNote;
 static_assert(sizeof(Note) == 8, "Unexpected chart entry size");
 constexpr uint16_t kTrackId = 16;
 constexpr uint32_t kAudioDurationMs = 236588;
@@ -506,4 +508,3 @@ constexpr Note kNotes[] = {
 constexpr size_t kNoteCount = sizeof(kNotes) / sizeof(kNotes[0]);
 static_assert(kNoteCount == 490, "Unexpected chart count");
 } // namespace TakeMeOutEasy5Lane
-

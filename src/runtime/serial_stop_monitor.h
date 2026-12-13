@@ -10,10 +10,20 @@ class SerialStopMonitor {
   // continues polling while stopped so the restart command remains available.
   bool update();
   bool isStopped() const;
+  // Returns true once when a Guitar Hero development-mode command changes the
+  // requested setting. The setting persists until explicitly changed or the
+  // board is reset.
+  bool takeGuitarHeroDevelopmentModeChange(bool& enabled);
 
  private:
+  void processCommand();
+
   Stream* serial_ = nullptr;
   bool stopped_ = false;
   bool stopWasReported_ = false;
   uint8_t offMatchLength_ = 0;
+  bool guitarHeroDevelopmentMode_ = false;
+  bool guitarHeroDevelopmentModeChanged_ = false;
+  char commandBuffer_[32] = {};
+  uint8_t commandLength_ = 0;
 };

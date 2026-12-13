@@ -1,0 +1,189 @@
+PULSE PANEL REVIVAL - APP 4 TIMING DRIFT INVESTIGATION
+=========================================================
+
+Date: 2026-12-13
+Firmware target: Arduino Uno R4 WiFi / full_system
+Song: Take Me Out, 0016.mp3
+Chart: Easy five-lane chart in src/patterns/take_me_out_easy_5lane_chart.h
+
+SCOPE
+-----
+The attached investigation prompt was treated as the implementation
+specification. The current App 4 behavior, audio files, chart data, menu,
+startup, visuals, input timing, health, Star Power, No Fail mode, and app
+transitions were otherwise preserved.
+
+EXECUTIVE FINDING
+-----------------
+The runtime chart clock is already absolute rather than frame-accumulated. It
+uses signed, wrap-safe millis() differences from one chart origin. Note
+spawning, rendering, hit judgment, sustain release judgment, missed-note
+cleanup, and completion all derive from that timeline. No verified code defect
+was found that could create a progressive 1.8 ms/s slowdown.
+
+The repository does not contain the source MIDI, original audit CSV, or an
+independent playback-clock capture needed to prove whether the residual trend
+comes from the exported chart, VS1053 clock drift, or a measurement artifact.
+Therefore this revision adds the requested controlled chart-time experiment,
+but does not claim that the hardware synchronization problem is proven fixed.
+
+CLOCK AND AUDIO TRACE
+---------------------
+1. Full-system update passes the current absolute millis() value to AppManager
+   (src/system/full_system.cpp). AppManager updates buttons, controls, audio,
+   and then the active app (src/system/app_manager.cpp).
+
+2. AudioPlayer::play() stops an existing track and calls the VS1053 library's
+   startPlayingFile() (src/audio/audio_player.cpp). The API returns whether the
+   request was accepted, but the current AudioPlayer interface does not expose
+   decoder sample position or the first decoded/feed timestamp.
+
+3. After the fixed visual pre-roll, GuitarHeroApp establishes songZeroMs_ from
+   the current loop timestamp plus the existing +100 ms system offset, then
+   requests 0016.mp3 (src/apps/runtime_apps.cpp, beginSongPreRoll/updatePreRoll).
+   The existing effective origin is therefore:
+
+       songZeroMs = playback-request-loop-time + 100 ms
+       chartTime  = signed_millis_now - songZeroMs
+
+   The +100 ms correction is applied once as the chart origin. It was not
+   stacked with the new scale.
+
+4. Input judgment uses ButtonInputs::changedAt(), which is the raw edge time
+   accepted after debounce, against the same songZeroMs. It does not use a
+   separate accumulated input clock.
+
+5. Audio playback remains continuous. The patch does not restart, seek,
+   stretch, or edit the MP3. Song completion still waits for audio completion
+   and the final effective chart release.
+
+VERIFIED RUNTIME PROPERTIES
+---------------------------
+- Chart time is computed from absolute timestamps, not by adding a per-frame
+  delta. A slow or blocked loop can skip a visual frame, but should not create
+  cumulative schedule drift by itself.
+- millis() subtraction is used as signed/unsigned elapsed-time arithmetic for
+  the short song and pre-roll intervals; the chart delta is explicitly cast to
+  int32_t after subtraction.
+- Pre-roll uses the existing signed chart-origin relationship and does not
+  repeatedly reschedule notes from the previous frame.
+- Note positions are recomputed from absolute chart time on every update.
+- The unchanged travel time is 1500 ms and the unchanged initial input window
+  is +/-125 ms.
+- The current chart has 490 sorted events, 63 sustains, and a raw last release
+  at 233705 ms. Its declared audio duration is 236588 ms.
+- No source MIDI, tempo map, audit CSV, or raw export metadata is present in
+  this repository. The current chart alone cannot verify the original offline
+  conversion or tempo integration.
+
+ROOT-CAUSE ASSESSMENT
+---------------------
+Verified: the current code has no obvious accumulated-time or repeated-rounding
+defect capable of explaining the complete reported late-song trend.
+
+Still unresolved: the exact decoder start delay and audio clock rate are not
+observable through the current VS1053 wrapper. A constant start delay would
+explain an opening offset, but not a progressive trend. A small clock-rate
+difference could explain a progressive trend. A chart-export timing error or
+section-specific alignment error remains possible. The reported waveform
+match of approximately +4.25 ms by 03:40 argues against assuming that the
+entire visual trend is audio-file-rate drift, but it does not measure the Uno
+clock or establish the LED crossing time.
+
+CONTROLLED PATCH
+----------------
+Files changed for this timing revision:
+
+- src/patterns/guitar_hero_stage1.h
+  Added a fixed-point chart-time scale configuration:
+    useExperimentalChartTimeScale = true
+    experimentalChartTimeScaleNumerator = 9982
+    chartTimeScaleDenominator = 10000
+  This is 0.9982. Set the bool to false to build the 1.0 baseline.
+
+- src/patterns/guitar_hero_stage1.cpp
+  Applies one rounded mapping to raw note onset and raw sustain endpoint:
+
+    effective_ms = round(raw_ms * numerator / denominator)
+
+  The same effective onset is used for spawning, rendering, hit judgment,
+  missed-note cleanup, and attribution. The endpoint is scaled directly from
+  raw onset + raw hold duration, so sustain duration is not accumulated from
+  rounded frame values.
+
+- src/apps/runtime_apps.cpp
+  Applies the same mapping to Star Power phrase visibility and final chart
+  completion. Audio duration remains unscaled. Serial startup timing output
+  now includes chart_time_scale=9982/10000.
+
+The experiment is currently ENABLED for the one active Take Me Out chart. It
+is intentionally compile-time reversible and does not affect other apps.
+
+EXPECTED SCALE EFFECT
+---------------------
+Relative to the existing unscaled chart, the 0.9982 mapping predicts:
+
+  raw chart time       effective time       shift
+       127 ms               127 ms             0 ms
+    30,000 ms            29,946 ms           -54 ms
+    60,000 ms            59,892 ms          -108 ms
+   120,000 ms           119,784 ms          -216 ms
+   180,000 ms           179,676 ms          -324 ms
+   230,000 ms           229,586 ms          -414 ms
+   233,705 ms           233,284 ms          -421 ms
+
+The first chart hit is unchanged after integer rounding. The existing +100 ms
+chart-origin correction remains unchanged. Star Power phrase boundaries are
+also moved earlier by the same mapping; the 700 ms post-phrase visibility
+allowance remains a real-time duration and is not scaled.
+
+BUILD RESULT
+------------
+Command:
+  platformio run -e full_system
+
+Result: SUCCESS
+Board: Arduino Uno R4 WiFi / RA4M1 48 MHz
+RAM:   19,868 / 32,768 bytes (60.6%)
+Flash: 125,556 / 262,144 bytes (47.9%)
+
+The timing patch adds no chart copy, heap allocation, large buffer, or per-frame
+diagnostic output. Hardware playback and physical LED timing remain untested
+in this environment.
+
+PHYSICAL A/B TEST
+-----------------
+1. Build and flash the current firmware. Open the serial monitor at 115200.
+2. Confirm the App 4 startup line includes:
+     chart_time_scale=9982/10000
+   Record the firmware build and the active origin offset, which should still
+   report system_sync_offset_ms=100 and effective_chart_origin_offset_ms=100.
+3. Enable No Fail using the existing serial development command, then play the
+   entire song without pressing buttons. Record the LED panel and the audio
+   from the same independent clock/camera setup from startup through the end.
+4. Compare identical identifiable note crossings near the opening, 00:35,
+   01:13, 01:45, 02:45, 03:12, and the final section. Include the region near
+   the reported 00:48 slowdown. Do not compare only the first and last frame.
+5. For the baseline build, change only
+     useExperimentalChartTimeScale = false
+   rebuild and repeat the same recording. The serial line should report
+     chart_time_scale=10000/10000.
+6. If 0.9982 improves the middle and ending while leaving the opening stable,
+   repeat on another recording before treating it as a correction. If the
+   error is a step or only one section, investigate chart alignment/export
+   data instead of increasing the scale correction.
+
+ROLLBACK
+--------
+For immediate timing rollback, set useExperimentalChartTimeScale to false and
+rebuild. This restores the prior 1.0 chart timestamps while preserving the
+existing +100 ms system synchronization offset. To remove the experiment
+entirely, revert only the three timing changes described above; do not alter
+the chart or MP3.
+
+LIMITATIONS
+-----------
+No physical A/B result, independent clock measurement, logic-analyzer capture,
+source MIDI comparison, or VS1053 decoder sample-position measurement is
+available yet. The patch is therefore a controlled, reversible trial rather
+than a confirmed root-cause fix.

@@ -1,0 +1,106 @@
+PULSE PANEL REVIVAL - FREE BIRD APP 4 INTEGRATION REPORT
+========================================================
+
+Date: 2026-12-13
+Specification: Free_Bird_Integration_Codex_Prompt_8701.txt
+Target: Arduino Uno R4 WiFi / full_system
+
+IMPLEMENTED
+-----------
+Free Bird is now Song 2 in App 4's existing song menu. The established Take
+Me Out gameplay, startup choreography, audio lifecycle, health/scoring rules,
+No Fail development mode, app exit gesture, calibration implementation, and
+visuals remain shared and unchanged.
+
+Menu order:
+  1. Take Me Out - full 8700.mp3, preview 8600.mp3
+  2. Free Bird - full 8701.mp3, preview 8601.mp3
+
+Previous and Next wrap between both songs. Event replays the selected preview,
+Pause/Play confirms the selected song, and completed or failed games return to
+the same selected song.
+
+CHART AND PHRASE DATA
+---------------------
+The supplied Free Bird chart was added as a single flash-resident translation
+unit/header source. It contains:
+
+  events:       1098
+  sustains:      267
+  first hit:     552 ms
+  last release:  537994 ms
+  audio length:  550452 ms
+  phrases:       19
+  scale:         10000/10000
+
+The 19 phrase index/time ranges were copied from the supplied
+StarPower_Phrases.csv. A repository-side check confirmed that every CSV first
+hit and last release matches the corresponding chart range. Offline MIDI,
+tempo, audit, and waveform files were not made runtime dependencies.
+
+ARCHITECTURE
+------------
+The chart engine now accepts a small ChartDefinition containing a pointer to
+read-only note data, count, raw final release, and per-song scale. The existing
+Take Me Out chart and the new Free Bird chart use a common note layout. No
+reinterpret_cast, heap allocation, or whole-chart RAM copy is used.
+
+The runtime applies the selected scale once to raw onset, raw sustain endpoint,
+phrase boundaries, and final completion. Free Bird uses 1.0. Take Me Out
+retains its existing selectable 0.9982 experiment. Both songs retain the
+existing +100 ms system origin and 1500 ms travel time.
+
+SD CARD REQUIREMENTS
+--------------------
+Firmware cannot verify the physical card here. Install/copy these files:
+
+  0016.mp3 -> 8700.mp3   (byte-identical Take Me Out copy)
+  Free Bird full MP3      -> 8701.mp3
+  Free Bird preview       -> 8601.mp3
+
+The supplied Free Bird source package is offline reference material only and
+should not be copied to the SD card for firmware operation. Firmware does not
+rename or overwrite files.
+
+SERIAL START LOG
+----------------
+Each full-song start reports one line containing the selected song, full track
+ID, chart count, chart origin, shared +100 ms offset, and scale. Expected
+scales are:
+
+  Take Me Out: 9982/10000 when the existing experiment is enabled
+  Free Bird:  10000/10000
+
+BUILD VERIFICATION
+------------------
+Command:
+  platformio run -e full_system
+
+Result: SUCCESS
+RAM:   19928 / 32768 bytes (60.8%)
+Flash: 135124 / 262144 bytes (51.5%)
+
+The added Free Bird chart increases flash use by approximately 9.6 KB. The
+active-note runtime remains bounded at 32 slots; the supplied chart's
+conservative estimate is no more than 8 simultaneous active slots under the
+existing travel and cleanup timing.
+
+NOT YET VERIFIED
+----------------
+- Physical SD files and actual preview/full-track playback.
+- Hardware visual/audio synchronization for Free Bird.
+- Full-song No Fail recording and final outro behavior on the device.
+- Physical menu wrapping and song switching.
+
+PHYSICAL TEST
+-------------
+1. Copy the three required files listed above to the SD card.
+2. Flash the full_system firmware and open Serial at 115200 baud.
+3. Enter App 4 and use Next/Previous to preview both songs.
+4. Confirm each selection with Pause/Play and check that the serial line shows
+   the expected track ID, chart count, +100 ms offset, and scale.
+5. Run both songs in No Fail without pressing buttons. Record opening,
+   intermediate sections, the Free Bird solo transition, late song, and EOF.
+6. Confirm Take Me Out still uses its existing chart and 0.9982 trial, while
+   Free Bird remains at 1.0. Do not apply a shared Free Bird scale until its
+   own physical timing evidence supports one.
