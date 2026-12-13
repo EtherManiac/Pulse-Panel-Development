@@ -15,6 +15,8 @@ bool ButtonInputs::begin(AudioPlayer& audio) {
     changedStates_[index] = false;
     rawChangedMs_[index] = nowMs;
     changedAtMs_[index] = nowMs;
+    rawChangedUs_[index] = micros();
+    debouncedAtUs_[index] = rawChangedUs_[index];
   }
   return modeAvailable_;
 }
@@ -28,11 +30,13 @@ void ButtonInputs::update(uint32_t nowMs) {
     if (raw != rawStates_[index]) {
       rawStates_[index] = raw;
       rawChangedMs_[index] = nowMs;
+      rawChangedUs_[index] = micros();
     }
     if (raw != stableStates_[index] && nowMs - rawChangedMs_[index] >= debounceMs) {
       stableStates_[index] = raw;
       changedStates_[index] = true;
       changedAtMs_[index] = rawChangedMs_[index];
+      debouncedAtUs_[index] = micros();
     }
   }
 }
@@ -47,6 +51,14 @@ bool ButtonInputs::changed(ControlButton button) const {
 
 uint32_t ButtonInputs::changedAt(ControlButton button) const {
   return changedAtMs_[static_cast<uint8_t>(button)];
+}
+
+uint32_t ButtonInputs::changedAtMicros(ControlButton button) const {
+  return rawChangedUs_[static_cast<uint8_t>(button)];
+}
+
+uint32_t ButtonInputs::debouncedAtMicros(ControlButton button) const {
+  return debouncedAtUs_[static_cast<uint8_t>(button)];
 }
 
 bool ButtonInputs::modeInputAvailable() const { return modeAvailable_; }

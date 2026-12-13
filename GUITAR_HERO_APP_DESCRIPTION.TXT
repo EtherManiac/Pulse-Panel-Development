@@ -24,8 +24,11 @@ The normal full_system app sequence is:
   App 5  Simon Says
 
 Guitar Hero starts with the system cue 9000.mp3. During the startup sequence,
-the five three-LED targets appear one lane at a time. After startup, the current
-implementation starts and repeatedly plays 0016.mp3.
+the five three-LED targets appear one lane at a time. After startup, the
+current implementation runs a silent visual pre-roll, starts 0016.mp3 once,
+and keeps its chart on the same song session clock. After the song and final
+chart material finish, it waits approximately 1500 ms and replays the same
+song without replaying the startup cue.
 
 The volume slider and shared audio hardware remain under full_system control.
 
@@ -131,9 +134,10 @@ reference and boot animation.
 
 GAMEPLAY NOTE PLACEMENT
 -----------------------
-Each button press creates a pulse slot on its corresponding bar. Multiple
-notes can coexist, including notes on different bars and repeated notes on
-the same bar. Each bar supports up to 16 active pulse slots.
+The current full_system App 4 uses the supplied Take Me Out Easy five-lane
+chart. It schedules 490 fixed events with no simultaneous chords, while still
+supporting long sustains. The chart uses 32 fixed active-note slots; the
+read-only chart itself remains in program flash and is not copied into RAM.
 
 Notes use the same color as their button:
 
@@ -145,29 +149,28 @@ Notes use the same color as their button:
 
 The current Guitar Hero configuration is:
 
-  Travel time:       900 ms from top to bottom
+  Travel time:       1500 ms from row 59 to target center row 5
   Trail length:      3 LEDs
-  Maximum brightness: 200 before the global FastLED brightness setting
-  Growth rate:       approximately 1 body LED per 100 ms while held
   Direction:         top toward logical position 0 at the bottom
+  First chart hit:   127 ms after audio sample zero
+  Final release:     233705 ms after audio sample zero
 
-The pulse renderer uses a moving head and a moving tail:
+The chart renderer uses a moving head and a moving tail:
 
-1. On press, the note is spawned at the far end of the bar, logical position
-   59, and becomes held.
-2. While held, the head moves downward toward position 0. The tail remains
-   pinned at position 59, so the lit note grows into the bar from the top.
-3. On release, the tail detaches and follows the head. The completed note
-   continues traveling downward as a finite body.
+1. Notes enter naturally from logical position 59 during the silent pre-roll.
+2. A tap is judged independently on its lane. A sustain has an independently
+   judged release marker and may extend beyond the visible 60-LED panel.
+3. Chord lanes remain supported by the engine and are scheduled and judged
+   independently; the current Easy chart simply contains no chords.
 4. A three-pixel fading trail follows the tail. Each successive trail pixel is
    dimmer than the previous one.
-5. Once the moving note and its trail have left the bar, its pulse slot is
+5. Once the moving note and its trail have left the bar, its fixed note slot is
    released and can be reused.
 
-The renderer clears each bar's gameplay pixels at the beginning of every
-frame, then redraws every active pulse. If pulses overlap, the panel uses a
-per-pixel maximum blend, so the brighter contribution remains visible rather
-than being erased by a later note.
+The renderer clears the panel frame at the beginning of every update, then
+redraws every active note. If notes overlap, the panel uses a per-pixel
+maximum blend, so the brighter contribution remains visible rather than being
+erased by a later note.
 
 
 FRAME RENDERING ORDER
@@ -196,10 +199,9 @@ IMPORTANT IMPLEMENTATION DETAILS
 - Button input is debounced for 30 ms.
 - Logical row zero always means the bottom of a bar, independent of serpentine
   strip wiring.
-- The global default LED brightness is 40, so the pulse brightness value of
-  200 is subsequently affected by the global brightness setting.
-- The app uses fixed-size pulse storage; it does not allocate pulse objects
-  dynamically.
+- The global default LED brightness remains 40.
+- The app uses fixed-size active-note storage; it does not allocate note
+  objects dynamically.
 - Guitar Hero does not use the event overlay compositor used by Apps 1 and 2.
 
 
@@ -212,9 +214,12 @@ Runtime app implementation:
 Standalone Guitar Hero test application:
   src/apps/guitar_hero/main.cpp
 
-Pulse/note renderer:
+Chart and note renderer:
+  src/patterns/take_me_out_medium_chart.h
   src/patterns/triggered_pulse_pattern.cpp
   src/patterns/triggered_pulse_pattern.h
+  src/patterns/guitar_hero_stage1.cpp
+  src/patterns/guitar_hero_stage1.h
 
 Panel mapping and physical output:
   src/led/led_panel.cpp
@@ -229,46 +234,43 @@ Audio track definitions:
   include/config/audio_config.h
 
 
-STAGE 1 CHARTED DEMO (CURRENT FULL_SYSTEM APP 4)
---------------------------------------------------
-The full_system version now uses an App 4-local Stage 1 chart engine after the
-unchanged startup sequence. The original TriggeredPulsePattern remains
-available to the standalone Guitar Hero test target, but full_system Guitar
-Hero uses the charted engine described below.
+STAGE 2: TAKE ME OUT EASY FIVE-LANE (CURRENT FULL_SYSTEM APP 4)
+---------------------------------------------------------------
+The full_system version now uses the aligned Easy five-lane chart supplied
+for Take Me Out. It is synchronized to the existing `0016.mp3`; the file is
+not modified. Chart entries are stored as:
 
-The demo chart is a fixed, repeatable 17-note sequence. Entries are stored as:
+  { hitTimeMs, holdMs, lane }
 
-  { hitTimeMs, lane, holdMs }
+Times are relative to decoded MP3 sample zero. Lane 0 through 4 uses the
+existing button mapping, and this Easy adaptation intentionally uses all five
+lanes. A zero hold is a tap; a positive hold is a sustain.
 
-`hitTimeMs` is relative to the demo epoch, which starts when startup finishes.
-`lane` is 0 through 4 using the mapping above. `holdMs` equal to zero is a tap;
-nonzero values create a sustain. The chart is located in:
+The active chart is read-only program data in:
 
-  src/patterns/guitar_hero_stage1.cpp
+  src/patterns/take_me_out_easy_5lane_chart.h
 
-The current chart times and holds are directly editable there. The chart does
-not use music timing, random generation, scoring, health, or extra audio.
-After the final note and its visible material finish, the engine waits about
-1500 ms and repeats the same chart without replaying startup or restarting
-0016.mp3.
+The previous Medium chart remains available in
+`src/patterns/take_me_out_medium_chart.h` for later reversion, but is not
+active in App 4.
 
-The Stage 1 defaults are:
+The session uses a silent visual pre-roll equal to the 1500 ms travel time,
+then requests `0016.mp3` once. Chart time is calculated from the song-start
+reference rather than from app entry or the first note spawn. The same song is
+replayed after its audio and final visible chart material finish, with a short
+gap and a fresh chart state.
+
+The Stage 2 session defaults are:
 
   top-to-target travel: 1500 ms from row 59 to row 5
   target rows:           4, 5, 6 (including during the startup reveal)
   side target intensity: approximately 20% of center
-  sustain bands:         disabled by default (Option B)
-  sustain markers:       one brighter leading and trailing body LED
-  tap body:              three solid LEDs plus the existing three-pixel trail
+  silent pre-roll:       1500 ms
+  audio latency offset:  0 ms existing value
+  system sync trial:   +100 ms configurable default
   success flash:         120 ms
   failure sequence:      220 ms red target flicker
   missed-note body:      approximately 12.5% brightness until it exits
-
-To restore the former 900 ms full-bar motion cadence, set
-`GuitarHeroStage1::travelTimeMs` to approximately 824 ms. This is the
-top-to-row-5 equivalent of the former 900 ms top-to-row-0 trip:
-
-  900 * 54 / 59 = approximately 824 ms
 
 Option B is the default sustain style: continuous lane-colored bodies with a
 brighter leading marker and a brighter trailing release marker. The earlier
@@ -285,10 +287,101 @@ The input calibration offset is exposed as `inputCalibrationMs` and defaults
 to zero. Button judgments use the debouncer's accepted edge timestamp, not the
 later render frame timestamp.
 
+SYSTEM AUDIO/VISUAL SYNCHRONIZATION TRIAL
+-----------------------------------------
+The App 4 chart origin is established from the playback request timeline. The
+calibration capture showed approximately 91.649 ms between the request and the
+accepted return from `AudioPlayer::play()`. This is a software timing clue, not
+proof of acoustic decoder onset.
+
+The current reversible trial is:
+
+  audioStartLatencyMs:       0 ms
+  systemSyncOffsetMs:      +100 ms
+  effective chart origin:  +100 ms
+
+Positive `systemSyncOffsetMs` moves the entire chart schedule later relative to
+unchanged audio playback. It is applied exactly once by shifting the shared
+chart origin. The same corrected chart time is used for note spawning, head
+motion, sustain tails and release markers, hit/miss judgment, and note
+retirement. Sustain duration is unchanged because both endpoints use the same
+timeline.
+
+The setting is in `src/patterns/guitar_hero_stage1.h`. Set
+`systemSyncOffsetMs` to zero to disable the trial. The chart, MP3, startup
+visuals, pre-roll duration, travel speed, input calibration, and hidden player
+calibration mode are not changed by this setting.
+
+At song start, development diagnostics print the request timestamp, corrected
+chart origin, existing audio offset, system trial offset, and effective offset.
+These diagnostics are emitted once per playback start and do not print inside
+the frame update loop.
+
 If multiple notes fail during one delayed update, their red target feedback is
 queued one lane at a time. This keeps failure feedback localized and prevents
 all five targets from flashing red simultaneously.
-Initial tap and sustain presses currently allow ±75 ms around the chart hit
+Initial tap and sustain presses currently allow ±125 ms around the chart hit
 time. This is judgment-only tolerance: it does not move the note, target LEDs,
 trails, or any other visual. Sustain release judgment continues to use the
-visible release-marker target window.
+visible release-marker target window. The signed `audioStartLatencyMs` setting
+is separate from this input calibration.
+
+The active Easy chart contains 490 events: 427 taps and 63 sustain notes, with
+no chords or overlapping holds. It uses all five lanes with counts of
+143/111/109/28/99 across lanes 0 through 4. The last release is at 233705 ms;
+the supplied MP3 duration is approximately 236588 ms. No on-hardware
+decoder-latency measurement has been performed yet, so `audioStartLatencyMs`
+remains zero.
+
+
+HIDDEN AUDIO TIMING CALIBRATION
+-------------------------------
+App 4 contains a hidden, audio-only calibration submode for measuring player
+button timing against a prerecorded metronome. It does not change the chart,
+timing windows, audio offsets, or stored settings.
+
+The calibration entry gesture is currently disconnected from normal App 4
+operation by `calibrationEntryEnabled = false`. The implementation and CSV
+export code remain in the source for later development; the sequence cannot
+accidentally interrupt gameplay in the current firmware.
+
+Entry sequence while App 4 is active:
+
+  Previous, Previous, Mode, Pause/Play
+
+The four distinct debounced press edges must occur within the existing 1500 ms
+sequence window. Partial code presses continue to behave as normal gameplay.
+The final Pause/Play press is consumed when the code is accepted. Mode + Event
+hold-to-exit retains priority.
+
+After entry, all 300 panel LEDs and all five button LEDs are held off. The app
+waits for every button to be released, then plays `9007.mp3` once. The track
+must be installed on the SD card; it is not generated by firmware and is not
+part of the normal shuffled music pool.
+
+The metronome reference is:
+
+  108 clicks at 600 ms intervals
+  click 0: 2000 ms
+  clicks 0-7: count-in only
+  clicks 8-107: 100 measured beats
+  first measured click: 6800 ms
+  last measured click: 66200 ms
+
+Every distinct debounced press edge from all five buttons is captured without
+gameplay matching or visual feedback. The log records raw candidate timing when
+available, debounce-acceptance timing, and the exact millisecond timestamp the
+normal Guitar Hero judge path would use. Records are bounded at 512 presses;
+overflow is reported instead of silently discarded.
+
+After playback, the app exports staged CSV blocks over the existing 115200-baud
+Serial connection: session metadata, all press records, and one row for every
+known metronome click including missing beats. Press matching is provisional
+only, using a configurable +/-250 ms nearest-click radius. No automatic timing
+correction, EEPROM write, or chart modification occurs. The normal Guitar Hero
+startup/session sequence resumes after export.
+
+The current audio API does not expose a genuine decoder first-feed timestamp,
+so that metadata field is intentionally blank. The normal timeline origin is
+the same playback request/accepted-return reference used by App 4, with the
+existing `audioStartLatencyMs` reported separately.

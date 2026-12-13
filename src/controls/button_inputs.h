@@ -23,6 +23,10 @@ class ButtonInputs {
   // Timestamp of the raw edge that remained stable through debounce and was
   // therefore accepted as a changed input. Valid when changed(button) is true.
   uint32_t changedAt(ControlButton button) const;
+  // High-resolution diagnostic timestamps. changedAt() remains the timestamp
+  // used by the existing Guitar Hero judgment path.
+  uint32_t changedAtMicros(ControlButton button) const;
+  uint32_t debouncedAtMicros(ControlButton button) const;
   bool modeInputAvailable() const;
 
  private:
@@ -35,5 +39,7 @@ class ButtonInputs {
   bool changedStates_[buttonCount] = {};
   uint32_t rawChangedMs_[buttonCount] = {};
   uint32_t changedAtMs_[buttonCount] = {};
+  uint32_t rawChangedUs_[buttonCount] = {};
+  uint32_t debouncedAtUs_[buttonCount] = {};
   bool modeAvailable_ = false;
 };

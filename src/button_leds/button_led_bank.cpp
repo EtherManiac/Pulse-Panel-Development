@@ -9,6 +9,7 @@ void ButtonLedBank::begin() {
     pinMode(Pins::buttonLeds[index], OUTPUT);
   }
   mask_ = 0;
+  suppressed_ = false;
   initialized_ = true;
 }
 
@@ -22,6 +23,7 @@ void ButtonLedBank::set(ButtonLed led, bool on) {
 
 void ButtonLedBank::setMask(uint8_t mask) {
   mask &= allLedsMask;
+  if (suppressed_) mask = 0;
   if (!initialized_ || mask == mask_) return;
   const uint8_t changed = mask ^ mask_;
   for (uint8_t index = 0; index < ledCount; ++index) {
@@ -32,5 +34,12 @@ void ButtonLedBank::setMask(uint8_t mask) {
   }
   mask_ = mask;
 }
+
+void ButtonLedBank::setSuppressed(bool suppressed) {
+  suppressed_ = suppressed;
+  if (suppressed_) setMask(0);
+}
+
+bool ButtonLedBank::suppressed() const { return suppressed_; }
 
 uint8_t ButtonLedBank::mask() const { return mask_; }

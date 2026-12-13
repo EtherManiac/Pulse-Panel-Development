@@ -20,9 +20,12 @@ class ButtonLedBank {
   void clear();
   void set(ButtonLed led, bool on);
   void setMask(uint8_t mask);
+  void setSuppressed(bool suppressed);
+  bool suppressed() const;
   uint8_t mask() const;
 
  private:
   uint8_t mask_ = 0;
   bool initialized_ = false;
+  bool suppressed_ = false;
 };

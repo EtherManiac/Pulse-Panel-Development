@@ -103,6 +103,10 @@ void AppManager::stop() {
 void AppManager::updateButtonLeds() {
   // Simon owns the physical button LEDs for its state-specific feedback.
   if (activeIndex_ == 4) return;
+  if (buttonLeds_.suppressed()) {
+    buttonLeds_.clear();
+    return;
+  }
   for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
     const ControlButton button = static_cast<ControlButton>(index);
     buttonLeds_.set(ledForButton(button), !buttons_.pressed(button));

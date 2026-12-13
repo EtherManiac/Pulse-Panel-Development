@@ -1,0 +1,118 @@
+PULSE PANEL REVIVAL - GUITAR HERO CALIBRATION REPORT
+=====================================================
+
+Session: 1
+Application: Full System, App 4 - Guitar Hero
+Chart: Take Me Out Easy
+Calibration track: 9007.mp3
+Firmware build: Dec 10 2026
+Board: Arduino Uno R4 WiFi
+
+SESSION SUMMARY
+---------------
+Calibration completed normally. No firmware fault, crash, or buffer overflow
+was reported.
+
+Expected metronome clicks:       108
+Count-in clicks:                   8
+Measurement clicks:             100
+Expected duration:           67,000 ms
+Captured button presses:          49
+Dropped button presses:             0
+Button used:              Pause/Play
+Matched measurement presses:      44
+Missing metronome clicks:         64
+Maximum polling gap:          12.1 ms
+Clock resolution:                  4 us
+
+The calibration ended with CAL_SESSION_END,1. The firmware then continued
+normally into App 5, Simon Says.
+
+INTERPRETATION
+--------------
+The button was pressed repeatedly during the latter part of the count-in and
+measurement period. The captured presses were generally close enough to the
+metronome clicks to be accepted by the provisional matching window.
+
+The provisional timing errors for matched presses ranged from approximately
+-93.6 ms early to +23.4 ms late. Most presses were early by roughly 20-70 ms.
+These values describe the user's press timing relative to the metronome; they
+are not yet a correction to the Guitar Hero chart or hit window.
+
+The first several metronome clicks were intentionally not matched because no
+button presses were recorded for them. The final portion of the 67-second
+session also contained no further button presses.
+
+BUTTON PRESS DATA
+-----------------
+All timestamps are firmware microseconds since boot unless otherwise noted.
+The elapsed columns are microseconds. Negative provisional errors mean the
+button was pressed before the nearest expected click.
+
+press,button,raw_edge_us,debounced_edge_us,judge_edge_us,elapsed_request_us,elapsed_normal_us,nearest_click,expected_click_ms,error_us,region,status
+0,PausePlay,17452223,17482046,17452639,4521000,4429351,4,4400,29351,count-in,count-in
+1,PausePlay,18018494,18048339,18018639,5087000,4995351,5,5000,-4649,count-in,count-in
+2,PausePlay,18598631,18628129,18598639,5667000,5575351,6,5600,-24649,count-in,count-in
+3,PausePlay,19197365,19227345,19197639,6266000,6174351,7,6200,-25649,count-in,count-in
+4,PausePlay,19796189,19826171,19796639,6865000,6773351,8,6800,-26649,count-in,count-in
+5,PausePlay,20391096,20421128,20391639,7460000,7368351,9,7400,-31649,measurement,matched
+6,PausePlay,20966704,20996316,20966639,8035000,7943351,10,8000,-56649,measurement,matched
+7,PausePlay,21590670,21620196,21590639,8659000,8567351,11,8600,-32649,measurement,matched
+8,PausePlay,22190584,22220092,22190639,9259000,9167351,12,9200,-32649,measurement,matched
+9,PausePlay,22790479,22820239,22790639,9859000,9767351,13,9800,-32649,measurement,matched
+10,PausePlay,23391794,23421399,23391639,10460000,10368351,14,10400,-31649,measurement,matched
+11,PausePlay,23965513,23995363,23965639,11034000,10942351,15,11000,-57649,measurement,matched
+12,PausePlay,24572488,24602097,24572639,11641000,11549351,16,11600,-50649,measurement,matched
+13,PausePlay,25191830,25221198,25191639,12260000,12168351,17,12200,-31649,measurement,matched
+14,PausePlay,25815956,25845112,25815639,12884000,12792351,18,12800,-7649,measurement,matched
+15,PausePlay,26416212,26446190,26416639,13485000,13393351,19,13400,-6649,measurement,matched
+16,PausePlay,26979834,27013936,26979639,14048000,13956351,20,14000,-43649,measurement,matched
+17,PausePlay,27578211,27613864,27578639,14647000,14555351,21,14600,-44649,measurement,matched
+18,PausePlay,28163255,28193616,28163639,15232000,15140351,22,15200,-59649,measurement,matched
+19,PausePlay,28777452,28813492,28777639,15846000,15754351,23,15800,-45649,measurement,matched
+20,PausePlay,29428882,29465436,29428639,16497000,16405351,24,16400,5351,measurement,matched
+21,PausePlay,30003928,30038766,30003639,17072000,16980351,25,17000,-19649,measurement,matched
+22,PausePlay,30601304,30638300,30601639,17670000,17578351,26,17600,-21649,measurement,matched
+23,PausePlay,31187793,31217078,31187639,18256000,18164351,27,18200,-35649,measurement,matched
+24,PausePlay,31761690,31791300,31761639,18830000,18738351,28,18800,-61649,measurement,matched
+25,PausePlay,32335341,32365314,32335639,19404000,19312351,29,19400,-87649,measurement,matched
+26,PausePlay,33011257,33041016,33011639,20080000,19988351,30,20000,-11649,measurement,matched
+27,PausePlay,33637106,33667398,33637639,20706000,20614351,31,20600,14351,measurement,matched
+28,PausePlay,34246403,34276048,34246639,21315000,21223351,32,21200,23351,measurement,matched
+29,PausePlay,34792370,34822287,34792639,21861000,21769351,33,21800,-30649,measurement,matched
+30,PausePlay,35396931,35426036,35396639,22465000,22373351,34,22400,-26649,measurement,matched
+31,PausePlay,35983977,36013145,35983639,23052000,22960351,35,23000,-39649,measurement,matched
+32,PausePlay,36570838,36600256,36570639,23639000,23547351,36,23600,-52649,measurement,matched
+33,PausePlay,37157218,37187277,37157639,24226000,24134351,37,24200,-65649,measurement,matched
+34,PausePlay,37757223,37787254,37757639,24826000,24734351,38,24800,-65649,measurement,matched
+35,PausePlay,38336617,38366035,38336639,25405000,25313351,39,25400,-86649,measurement,matched
+36,PausePlay,38998372,39034831,38998639,26067000,25975351,40,26000,-24649,measurement,matched
+37,PausePlay,39634438,39664322,39634639,26703000,26611351,41,26600,11351,measurement,matched
+38,PausePlay,40195049,40225618,40195639,27264000,27172351,42,27200,-27649,measurement,matched
+39,PausePlay,40809487,40839234,40809639,27878000,27786351,43,27800,-13649,measurement,matched
+40,PausePlay,41391464,41421153,41391639,28460000,28368351,44,28400,-31649,measurement,matched
+41,PausePlay,41983275,42013225,41983639,29052000,28960351,45,29000,-39649,measurement,matched
+42,PausePlay,42582484,42612260,42582639,29651000,29559351,46,29600,-40649,measurement,matched
+43,PausePlay,43219694,43249282,43219639,30288000,30196351,47,30200,-3649,measurement,matched
+44,PausePlay,43783494,43813021,43783639,30852000,30760351,48,30800,-39649,measurement,matched
+45,PausePlay,44381494,44411441,44381639,31450000,31358351,49,31400,-41649,measurement,matched
+46,PausePlay,44959365,44989228,44959639,32028000,31936351,50,32000,-63649,measurement,matched
+47,PausePlay,45553899,45583989,45553639,32622000,32530351,51,32600,-69649,measurement,matched
+48,PausePlay,46129561,46159048,46129639,33198000,33106351,52,33200,-93649,measurement,matched
+
+LIMITATIONS
+-----------
+This was a manual timing sample using only the Pause/Play button. It does not
+measure the response of the Previous, Mode, Event, or Next buttons, and it
+does not provide enough data to calculate a complete player-input correction.
+
+The report contains the provisional calibration results only. No chart timing,
+hit window, EEPROM value, or firmware setting was changed from this session.
+
+SOURCE CAPTURE
+--------------
+The source was the serial monitor capture from COM7 at 115200 baud. The
+calibration session was identified by:
+
+CAL_SESSION_BEGIN,1
+CAL_SESSION_END,1
