@@ -115,12 +115,22 @@ void SimonSaysApp::stop(AppContext& context) {
   context.panel.showIfDirty();
 }
 
+bool SimonSaysApp::attractScreenActive() const {
+  return state_ == State::Attract && !gameStarted_;
+}
+
 void SimonSaysApp::update(AppContext& context) {
   const bool cheatHandled = updateCheatCode(context);
   if (!cheatHandled) switch (state_) {
     case State::Attract: {
       const int8_t pressed = freshButton(context);
-      if (pressed >= 0 && !gameStarted_) startNewGame(context);
+      // Mode keeps its app-cycle/exit function. The four game buttons are the
+      // controls that leave the attract screen and start a new game.
+      if (pressed >= 0 &&
+          pressed != static_cast<int8_t>(ControlButton::Mode) &&
+          !gameStarted_) {
+        startNewGame(context);
+      }
       break;
     }
     case State::LevelIndicator:
@@ -373,6 +383,10 @@ void SimonSaysApp::clearPanelAndButtonLeds(AppContext& context) {
 
 void SimonSaysApp::updateButtonLeds(AppContext& context) {
   context.buttonLeds.clear();
+  if (state_ == State::Attract) {
+    context.buttonLeds.set(ButtonLed::Mode, true);
+    return;
+  }
   if (state_ == State::Demo && activeDemoButton_ >= 0 &&
       !before(context.nowMs, demoGapUntilMs_)) {
     setSimonButtonLed(context, activeDemoButton_, true);

@@ -77,6 +77,7 @@ class GuitarHeroApp final : public App {
   void update(AppContext& context) override;
   void stop(AppContext& context) override;
   void updateButtonLeds(AppContext& context);
+  bool menuScreenActive() const;
   void setDevelopmentMode(bool enabled) { developmentMode_ = enabled; }
 
  private:

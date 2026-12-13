@@ -436,7 +436,7 @@ void GuitarHeroApp::updateButtonLeds(AppContext& context) {
     context.buttonLeds.set(ButtonLed::Previous, songCount > 1);
     context.buttonLeds.set(ButtonLed::PausePlay, true);
     context.buttonLeds.set(ButtonLed::Next, songCount > 1);
-    context.buttonLeds.set(ButtonLed::Mode, false);
+    context.buttonLeds.set(ButtonLed::Mode, true);
     return;
   }
 
@@ -444,6 +444,11 @@ void GuitarHeroApp::updateButtonLeds(AppContext& context) {
     const bool on = !context.buttons.pressed(static_cast<ControlButton>(index));
     context.buttonLeds.set(static_cast<ButtonLed>(index), on);
   }
+}
+
+bool GuitarHeroApp::menuScreenActive() const {
+  return gameState_ == GameState::SongMenu ||
+         gameState_ == GameState::PreviewPlaying;
 }
 
 void GuitarHeroApp::enterMenu(AppContext& context, bool startPreview) {

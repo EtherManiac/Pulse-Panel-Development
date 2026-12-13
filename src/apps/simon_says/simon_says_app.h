@@ -10,6 +10,7 @@ class SimonSaysApp final : public App {
   void begin(AppContext& context) override;
   void update(AppContext& context) override;
   void stop(AppContext& context) override;
+  bool attractScreenActive() const;
 
  private:
   enum class State : uint8_t {

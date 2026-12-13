@@ -55,6 +55,9 @@ class GuitarHeroStage1 final {
   // Judgment-only tolerance. Visual note positions and target geometry are
   // unchanged; this widens accepted initial tap/sustain presses to +/-125 ms.
   static constexpr uint16_t initialHitWindowMs = 125;
+  // Sustain releases get twice the initial timing tolerance. This affects only
+  // release judgment and the late-release failure deadline, not visuals.
+  static constexpr uint16_t releaseWindowMs = initialHitWindowMs * 2U;
   static constexpr uint8_t targetCenterRow = 5;
   static constexpr uint8_t targetSideRows = 4;
   static constexpr uint8_t targetOuterRow = 6;

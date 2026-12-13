@@ -83,10 +83,18 @@ void AppManager::update(uint32_t nowMs) {
     if (guitarHeroExitHolding_) return;
   }
 
-  if (apps_[activeIndex_].modeEnabled &&
+  const bool guitarHeroMenuModeEnabled =
+      activeIndex_ == 3 && guitarHero_.menuScreenActive();
+  const bool simonAttractModeEnabled =
+      activeIndex_ == 4 && simonSays_.attractScreenActive();
+  if ((apps_[activeIndex_].modeEnabled || guitarHeroMenuModeEnabled ||
+       simonAttractModeEnabled) &&
       buttons_.changed(ControlButton::Mode) &&
       buttons_.pressed(ControlButton::Mode)) {
-    startTransition(nowMs, static_cast<uint8_t>(activeIndex_ + 1));
+    const uint8_t targetIndex = simonAttractModeEnabled
+                                    ? 0
+                                    : static_cast<uint8_t>(activeIndex_ + 1);
+    startTransition(nowMs, targetIndex);
     return;
   }
 

@@ -198,9 +198,11 @@ void GuitarHeroStage1::handleRelease(uint8_t lane, int32_t chartTimeMs,
   NoteRuntime& runtime = notes_[slot];
   if (runtime.state != NoteState::CapturedSustain) return;
 
-  const float releasePosition =
-      trailingPosition(chartAt(runtime.chartIndex), chartTimeMs);
-  if (inTargetWindow(releasePosition)) {
+  const NoteChartEntry& note = chartAt(runtime.chartIndex);
+  const int32_t releaseError =
+      chartTimeMs - static_cast<int32_t>(effectiveReleaseTimeMs(note));
+  if (releaseError >= -static_cast<int32_t>(releaseWindowMs) &&
+      releaseError <= static_cast<int32_t>(releaseWindowMs)) {
     runtime.state = NoteState::ReleasedSuccess;
     setFeedback(lane, Feedback::ReleaseSuccess, nowMs);
     queueOutcome(OutcomeType::Success, runtime.chartIndex);
@@ -246,7 +248,8 @@ void GuitarHeroStage1::processNoteOutcomes(LedPanel&, int32_t chartTimeMs,
         headPosition(note, chartTimeMs) < 3.5f) {
       markFailed(slot, chartTimeMs, nowMs, false);
     } else if (runtime.state == NoteState::CapturedSustain &&
-               trailingPosition(note, chartTimeMs) < 3.5f) {
+               chartTimeMs > static_cast<int32_t>(
+                   effectiveReleaseTimeMs(note) + releaseWindowMs)) {
       markFailed(slot, chartTimeMs, nowMs, true);
     }
 
