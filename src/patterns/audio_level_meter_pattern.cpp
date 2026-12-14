@@ -15,10 +15,9 @@ void AudioLevelMeterPattern::begin(LedPanel& panel, const VisualContext&) {
   diagnosticsRuntimeInitialized_ = false;
   dcEstimate_ = static_cast<float>(A0AudioAcquisition::nativeFullScale) * 0.5f;
   envelope_ = 0.0f;
+  displayEnvelope_ = 0.0f;
   peak_ = 64.0f;
-  noisePower_ = 0.0f;
-  noiseFloorRms_ = 0.0f;
-  noiseBaselineInitialized_ = false;
+  resetEnvelopeCalibration();
   lastBeatValue_ = 0.0f;
   lastSampleUs_ = micros();
   lastBeatMs_ = 0;
@@ -29,9 +28,16 @@ void AudioLevelMeterPattern::begin(LedPanel& panel, const VisualContext&) {
 }
 
 bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& context) {
+  if (diagnosticsEnabled_ && envelopeTraceEnabled_ &&
+      envelopeTraceHeaderPending_) {
+    writeEnvelopeTraceHeader();
+    if (envelopeTraceHeaderPending_) return false;
+  }
   uint32_t nowUs = micros();
   uint16_t sampleNative = 0;
-  float rmsAc = 0.0f;
+  float rawRms = 0.0f;
+  float compensatedRms = 0.0f;
+  float envelope = envelope_;
   A0AudioAcquisition::Window window;
 
   if (acquisition_.active()) {
@@ -47,9 +53,12 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
     double variance = static_cast<double>(window.sumAdcSquared) /
                       static_cast<double>(window.sampleCount) - mean * mean;
     if (variance < 0.0) variance = 0.0;
-    rmsAc = static_cast<float>(sqrt(variance));
+    rawRms = static_cast<float>(sqrt(variance));
+    updateNoiseFloor(rawRms, window.lastSampleUs, context.audio.trackPlaying);
+    compensatedRms = applyNoiseCompensation(rawRms, context.audio.trackPlaying);
+    envelope = updateEnvelope(compensatedRms, window.lastSampleUs);
     if (diagnosticsEnabled_) {
-      recordAcquisitionWindow(window, static_cast<uint32_t>(rmsAc + 0.5f));
+      recordAcquisitionWindow(window, rawRms, compensatedRms, envelope);
     }
   } else {
     if (nowUs - lastSampleUs_ < 200UL) return false;
@@ -60,7 +69,10 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
     if (diagnosticsEnabled_) recordSample(sampleNative, nowUs);
     const float sample = static_cast<float>(sampleNative);
     dcEstimate_ += 0.0025f * (sample - dcEstimate_);
-    rmsAc = fabsf(sample - dcEstimate_);
+    rawRms = fabsf(sample - dcEstimate_);
+    updateNoiseFloor(rawRms, nowUs, context.audio.trackPlaying);
+    compensatedRms = applyNoiseCompensation(rawRms, context.audio.trackPlaying);
+    envelope = updateEnvelope(compensatedRms, nowUs);
   }
 
   if (acquisition_.active()) {
@@ -69,44 +81,87 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
     dcEstimate_ += 0.10f * (static_cast<float>(sampleNative) - dcEstimate_);
   }
 
-  const float amplitude = applyNoiseCompensation(
-      rmsAc, context.audio.trackPlaying);
-  updateDisplayFromAmplitude(panel, context, amplitude);
+  // Keep paused-state blanking as a display policy, not as part of signal
+  // compensation. Diagnostics continue to expose the real envelope while
+  // the normal paused display remains visually quiet.
+  updateDisplayFromAmplitude(panel, context,
+                             context.audio.trackPlaying ? envelope : 0.0f);
   (void)nowUs;
   return false;
 }
 
 float AudioLevelMeterPattern::applyNoiseCompensation(float rmsAc,
                                                      bool playbackPlaying) {
+  (void)playbackPlaying;
   const float measuredPower = rmsAc * rmsAc;
-  if (!playbackPlaying) {
-    // Learn only while playback is stopped/paused. During playback the noise
-    // reference is frozen so real quiet passages do not erase the signal.
-    const float response = noiseBaselineInitialized_ ? 0.02f : 1.0f;
-    noisePower_ += response * (measuredPower - noisePower_);
-    noiseBaselineInitialized_ = true;
-    noiseFloorRms_ = sqrtf(max(0.0f, noisePower_));
-    lastBeatValue_ = 0.0f;
-    return 0.0f;
-  }
+  const float floorPower = noiseFloorRms_ * noiseFloorRms_;
+  return sqrtf(max(0.0f, measuredPower - floorPower));
+}
 
-  const float compensatedPower = measuredPower - noisePower_;
-  const float compensated = sqrtf(max(0.0f, compensatedPower));
-  constexpr float noiseGateCounts = 2.0f;
-  if (compensated <= noiseGateCounts) return 0.0f;
-  return compensated - noiseGateCounts;
+void AudioLevelMeterPattern::resetEnvelopeCalibration() {
+  noiseFloorRms_ = 0.0f;
+  noiseBaselineInitialized_ = false;
+  noiseCalibrationCount_ = 0;
+  noiseCalibrationStartUs_ = 0;
+  noiseCalibrationLocked_ = false;
+  envelopeHasTimestamp_ = false;
+  envelopeLastSampleUs_ = 0;
+}
+
+void AudioLevelMeterPattern::updateNoiseFloor(float rawRms, uint32_t sampleUs,
+                                              bool playbackPlaying) {
+  if (playbackPlaying || noiseCalibrationLocked_ ||
+      noiseCalibrationCount_ >= noiseCalibrationCapacity) return;
+  if (noiseCalibrationStartUs_ == 0) noiseCalibrationStartUs_ = sampleUs;
+  // Ignore the first 500 ms so the ADC/filter lifecycle can settle.
+  if (sampleUs - noiseCalibrationStartUs_ < 500000UL) return;
+  noiseCalibrationRms_[noiseCalibrationCount_++] =
+      static_cast<uint16_t>(min(4095.0f, max(0.0f, rawRms)) + 0.5f);
+  if (noiseCalibrationCount_ < noiseCalibrationCapacity) return;
+
+  for (uint8_t i = 1; i < noiseCalibrationCount_; ++i) {
+    const uint16_t value = noiseCalibrationRms_[i];
+    uint8_t j = i;
+    while (j > 0 && noiseCalibrationRms_[j - 1] > value) {
+      noiseCalibrationRms_[j] = noiseCalibrationRms_[j - 1];
+      --j;
+    }
+    noiseCalibrationRms_[j] = value;
+  }
+  const uint8_t middle = noiseCalibrationCount_ / 2;
+  noiseFloorRms_ = static_cast<float>(
+      noiseCalibrationRms_[middle - 1] + noiseCalibrationRms_[middle]) * 0.5f;
+  noiseBaselineInitialized_ = true;
+  noiseCalibrationLocked_ = true;
+}
+
+float AudioLevelMeterPattern::updateEnvelope(float compensatedRms,
+                                             uint32_t sampleUs) {
+  if (!envelopeHasTimestamp_) {
+    envelopeHasTimestamp_ = true;
+    envelopeLastSampleUs_ = sampleUs;
+    envelope_ = compensatedRms;
+    return envelope_;
+  }
+  const uint32_t elapsedUs = sampleUs - envelopeLastSampleUs_;
+  envelopeLastSampleUs_ = sampleUs;
+  const float dt = constrain(elapsedUs * 0.000001f, 0.001f, 0.250f);
+  const float tau = compensatedRms > envelope_ ? 0.010f : 0.080f;
+  const float alpha = 1.0f - expf(-dt / tau);
+  envelope_ += alpha * (compensatedRms - envelope_);
+  return envelope_;
 }
 
 void AudioLevelMeterPattern::updateDisplayFromAmplitude(
     LedPanel& panel, const VisualContext& context, float amplitude) {
-  const float response = amplitude > envelope_ ? 0.50f : 0.06f;
-  envelope_ += response * (amplitude - envelope_);
-  if (envelope_ > peak_) peak_ = envelope_;
+  const float response = amplitude > displayEnvelope_ ? 0.50f : 0.06f;
+  displayEnvelope_ += response * (amplitude - displayEnvelope_);
+  if (displayEnvelope_ > peak_) peak_ = displayEnvelope_;
   else peak_ = max(64.0f, peak_ * 0.9975f);
 
   const float minimumReference = max(64.0f, noiseFloorRms_ * 2.0f + 32.0f);
   const float reference = max(peak_, minimumReference);
-  float normalized = constrain(envelope_ / reference, 0.0f, 1.0f);
+  float normalized = constrain(displayEnvelope_ / reference, 0.0f, 1.0f);
   const bool beatAllowed = context.audio.trackPlaying &&
                            context.nowMs - lastBeatMs_ > 140U;
   if (beatAllowed && normalized >= 0.16f && lastBeatValue_ < 0.12f) {
@@ -134,17 +189,31 @@ void AudioLevelMeterPattern::updateDisplayFromAmplitude(
 
 void AudioLevelMeterPattern::startDiagnostics() {
   diagnosticsEnabled_ = true;
+  resetEnvelopeCalibration();
+  envelope_ = 0.0f;
+  displayEnvelope_ = 0.0f;
   diagnosticsStartedMs_ = millis();
+  diagnosticsStartedUs_ = micros();
   diagnosticsHasLastSample_ = false;
   diagnosticsRuntimeInitialized_ = false;
   diagnosticsHeaderPending_ = true;
   diagnosticsHeaderOffset_ = 0;
+  envelopeTraceRows_ = 0;
+  envelopeTraceDroppedRows_ = 0;
+  envelopeTraceHeaderPending_ = envelopeTraceEnabled_;
   resetDiagnosticWindow(diagnosticsStartedMs_);
   writeDiagnosticHeader();
+  if (envelopeTraceEnabled_) writeEnvelopeTraceHeader();
 }
 
 void AudioLevelMeterPattern::stopDiagnostics() {
   if (!diagnosticsEnabled_) return;
+  if (envelopeTraceEnabled_) {
+    Serial.print(F("A0_ENV_TRACE_SUMMARY,rows,"));
+    Serial.print(envelopeTraceRows_);
+    Serial.print(F(",dropped_rows,"));
+    Serial.println(envelopeTraceDroppedRows_);
+  }
   diagnosticsEnabled_ = false;
   diagnosticsHeaderPending_ = false;
   diagnosticsHeaderOffset_ = 0;
@@ -156,11 +225,15 @@ void AudioLevelMeterPattern::stopDiagnostics() {
 void AudioLevelMeterPattern::resetDiagnostics() {
   const uint32_t nowMs = millis();
   diagnosticsStartedMs_ = nowMs;
+  diagnosticsStartedUs_ = micros();
   diagnosticsHasLastSample_ = false;
   diagnosticsRuntimeInitialized_ = false;
   diagnosticsHeaderPending_ = diagnosticsEnabled_;
   diagnosticsHeaderOffset_ = 0;
   resetDiagnosticWindow(nowMs);
+  resetEnvelopeCalibration();
+  envelope_ = 0.0f;
+  displayEnvelope_ = 0.0f;
   if (diagnosticsEnabled_) writeDiagnosticHeader();
 }
 
@@ -180,6 +253,17 @@ void AudioLevelMeterPattern::setDiagnosticTestContext(uint8_t stage,
                                                       uint8_t attenuation) {
   diagnosticsTestStage_ = stage;
   diagnosticsVolumeAttenuation_ = attenuation;
+}
+
+void AudioLevelMeterPattern::setEnvelopeTraceEnabled(bool enabled) {
+  envelopeTraceEnabled_ = enabled;
+  if (enabled && diagnosticsEnabled_) writeEnvelopeTraceHeader();
+  Serial.print(F("A0_ENV_TRACE,"));
+  Serial.println(enabled ? F("ON") : F("OFF"));
+}
+
+bool AudioLevelMeterPattern::envelopeTraceEnabled() const {
+  return envelopeTraceEnabled_;
 }
 
 bool AudioLevelMeterPattern::startAcquisition(uint8_t volumePin,
@@ -221,7 +305,8 @@ void AudioLevelMeterPattern::recordSample(uint16_t sample, uint32_t sampleUs) {
 }
 
 void AudioLevelMeterPattern::recordAcquisitionWindow(
-    const A0AudioAcquisition::Window& window, uint32_t rmsAc) {
+    const A0AudioAcquisition::Window& window, float rawRms,
+    float compensatedRms, float envelope) {
   diagnosticsAcceptedSamples_ += window.sampleCount;
   diagnosticsMinAdc_ = min(diagnosticsMinAdc_, window.minAdc);
   diagnosticsMaxAdc_ = max(diagnosticsMaxAdc_, window.maxAdc);
@@ -230,12 +315,33 @@ void AudioLevelMeterPattern::recordAcquisitionWindow(
   diagnosticsNearLowCount_ += window.nearLowCount;
   diagnosticsNearHighCount_ += window.nearHighCount;
   diagnosticsSumAbsDistance_ +=
-      static_cast<uint64_t>(rmsAc) * window.sampleCount;
+      static_cast<uint64_t>(rawRms + 0.5f) * window.sampleCount;
   if (window.sampleCount > 1) {
     diagnosticsGapSumUs_ += window.lastSampleUs - window.firstSampleUs;
     diagnosticsGapCount_ += window.sampleCount - 1;
   }
   diagnosticsMaxGapUs_ = max(diagnosticsMaxGapUs_, window.maxGapUs);
+  diagnosticsCompensatedSum_ += compensatedRms;
+  if (diagnosticsEnvelopeWindows_ == 0) {
+    diagnosticsEnvelopeMin_ = envelope;
+    diagnosticsEnvelopeMax_ = envelope;
+  } else {
+    diagnosticsEnvelopeMin_ = min(diagnosticsEnvelopeMin_, envelope);
+    diagnosticsEnvelopeMax_ = max(diagnosticsEnvelopeMax_, envelope);
+  }
+  diagnosticsEnvelopeSum_ += envelope;
+  ++diagnosticsEnvelopeWindows_;
+  if (envelope <= 0.01f) ++diagnosticsEnvelopeZeroWindows_;
+  if (diagnosticsHasEnvelopeSequence_ && window.sequence >
+      diagnosticsLastEnvelopeSequence_ + 1U) {
+    diagnosticsMissingEnvelopeWindows_ +=
+        window.sequence - diagnosticsLastEnvelopeSequence_ - 1U;
+  }
+  diagnosticsLastEnvelopeSequence_ = window.sequence;
+  diagnosticsHasEnvelopeSequence_ = true;
+  if (envelopeTraceEnabled_) {
+    writeEnvelopeTraceLine(window, rawRms, compensatedRms, envelope);
+  }
 }
 
 void AudioLevelMeterPattern::recordRuntimeState(uint32_t nowMs,
@@ -288,11 +394,64 @@ void AudioLevelMeterPattern::resetDiagnosticWindow(uint32_t nowMs) {
   diagnosticsStoppedMs_ = 0;
   diagnosticsOverlayMs_ = 0;
   diagnosticsRuntimeInitialized_ = false;
+  diagnosticsCompensatedSum_ = 0.0f;
+  diagnosticsEnvelopeSum_ = 0.0f;
+  diagnosticsEnvelopeMin_ = 0.0f;
+  diagnosticsEnvelopeMax_ = 0.0f;
+  diagnosticsEnvelopeWindows_ = 0;
+  diagnosticsEnvelopeZeroWindows_ = 0;
+  diagnosticsMissingEnvelopeWindows_ = 0;
+  diagnosticsLastEnvelopeSequence_ = 0;
+  diagnosticsHasEnvelopeSequence_ = false;
 }
 
 bool AudioLevelMeterPattern::writeDiagnosticLine(const char* line) {
   const size_t length = strlen(line);
   return Serial.write(reinterpret_cast<const uint8_t*>(line), length) == length;
+}
+
+void AudioLevelMeterPattern::writeEnvelopeTraceHeader() {
+  static const char header[] =
+      "A0_ENV_CSV,elapsed_ms,window_seq,test_stage,volume_attenuation,"
+      "sample_count,raw_adc_min,raw_adc_max,raw_adc_mean,raw_rms,"
+      "noise_floor_rms,compensated_rms,envelope,valid,calibration_state\n";
+  if (!envelopeTraceEnabled_ || !envelopeTraceHeaderPending_) return;
+  const size_t length = strlen(header);
+  if (Serial.availableForWrite() < length) return;
+  if (Serial.write(reinterpret_cast<const uint8_t*>(header), length) == length) {
+    envelopeTraceHeaderPending_ = false;
+  }
+}
+
+void AudioLevelMeterPattern::writeEnvelopeTraceLine(
+    const A0AudioAcquisition::Window& window, float rawRms,
+    float compensatedRms, float envelope) {
+  char row[256];
+  const char* calibration = noiseCalibrationLocked_ ? "locked" :
+      (noiseCalibrationCount_ == 0 ? "settling" : "calibrating");
+  const int written = snprintf(
+      row, sizeof(row),
+      "A0_ENV,%.0f,%lu,%u,%u,%lu,%u,%u,%.2f,%.2f,%.2f,%.2f,%.2f,1,%s\n",
+      static_cast<double>(window.lastSampleUs - diagnosticsStartedUs_) /
+          1000.0,
+      static_cast<unsigned long>(window.sequence),
+      static_cast<unsigned int>(diagnosticsTestStage_),
+      static_cast<unsigned int>(diagnosticsVolumeAttenuation_),
+      static_cast<unsigned long>(window.sampleCount),
+      static_cast<unsigned int>(window.minAdc),
+      static_cast<unsigned int>(window.maxAdc),
+      static_cast<double>(window.sampleCount == 0 ? 0.0f :
+                          static_cast<float>(window.sumAdc) / window.sampleCount),
+      static_cast<double>(rawRms), static_cast<double>(noiseFloorRms_),
+      static_cast<double>(compensatedRms), static_cast<double>(envelope),
+      calibration);
+  if (written <= 0 || static_cast<size_t>(written) >= sizeof(row) ||
+      Serial.availableForWrite() < written ||
+      Serial.write(reinterpret_cast<const uint8_t*>(row), written) != written) {
+    ++envelopeTraceDroppedRows_;
+    return;
+  }
+  ++envelopeTraceRows_;
 }
 
 void AudioLevelMeterPattern::writeDiagnosticHeader() {
@@ -305,7 +464,9 @@ void AudioLevelMeterPattern::writeDiagnosticHeader() {
       "display_saturated_permille,transient_detections,playing_permille,"
       "paused_permille,stopped_permille,overlay_permille,led_frames,"
       "max_frame_update_us,dropped_summary_rows,test_stage,"
-      "volume_attenuation\n"
+      "volume_attenuation,noise_floor_rms,compensated_rms_mean,"
+      "envelope_min,envelope_max,envelope_mean,envelope_current,"
+      "envelope_zero_permille,valid_envelope_windows,missing_envelope_windows\n"
       "A0_ACQ_CSV,elapsed_ms,target_hz,native_bits,native_full_scale,"
       "total_samples,timer_ticks,"
       "dropped_timer_ticks,published_windows,incomplete_windows,"
@@ -374,7 +535,18 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
   const uint32_t meanAbsFromDc = sampleCount == 0
       ? 0
       : static_cast<uint32_t>(diagnosticsSumAbsDistance_ / sampleCount);
-  const float currentNormalized = constrain(envelope_ / peak_, 0.0f, 2.0f);
+  const float compensatedMean = diagnosticsEnvelopeWindows_ == 0
+      ? 0.0f
+      : diagnosticsCompensatedSum_ / diagnosticsEnvelopeWindows_;
+  const float envelopeMean = diagnosticsEnvelopeWindows_ == 0
+      ? 0.0f
+      : diagnosticsEnvelopeSum_ / diagnosticsEnvelopeWindows_;
+  const uint32_t envelopeZeroPermille = diagnosticsEnvelopeWindows_ == 0
+      ? 0
+      : static_cast<uint32_t>((static_cast<uint64_t>(
+          diagnosticsEnvelopeZeroWindows_) * 1000ULL) /
+          diagnosticsEnvelopeWindows_);
+  const float currentNormalized = constrain(displayEnvelope_ / peak_, 0.0f, 2.0f);
   const float currentDisplay = constrain(currentNormalized, 0.0f, 1.0f);
   const uint32_t saturatedPermille = diagnosticsDisplayCount_ == 0
       ? 0
@@ -398,7 +570,8 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
   const int written = snprintf(
       row, sizeof(row),
       "A0_DIAG,%lu,%lu,%lu,%lu,%lu,%lu,%u,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,"
-      "%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%u,%u\n",
+      "%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%u,%u,"
+      "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%lu,%lu,%lu\n",
       static_cast<unsigned long>(nowMs - diagnosticsStartedMs_),
       static_cast<unsigned long>(windowMs),
       static_cast<unsigned long>(sampleCount),
@@ -428,7 +601,16 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
       static_cast<unsigned long>(diagnosticsMaxFrameUs_),
       static_cast<unsigned long>(diagnosticsDroppedRows_),
       static_cast<unsigned int>(diagnosticsTestStage_),
-      static_cast<unsigned int>(diagnosticsVolumeAttenuation_));
+      static_cast<unsigned int>(diagnosticsVolumeAttenuation_),
+      static_cast<double>(noiseFloorRms_),
+      static_cast<double>(compensatedMean),
+      static_cast<double>(diagnosticsEnvelopeWindows_ == 0 ? 0.0f : diagnosticsEnvelopeMin_),
+      static_cast<double>(diagnosticsEnvelopeMax_),
+      static_cast<double>(envelopeMean),
+      static_cast<double>(envelope_),
+      static_cast<unsigned long>(envelopeZeroPermille),
+      static_cast<unsigned long>(diagnosticsEnvelopeWindows_),
+      static_cast<unsigned long>(diagnosticsMissingEnvelopeWindows_));
   if (written <= 0 || static_cast<size_t>(written) >= sizeof(row) ||
       !writeDiagnosticLine(row)) {
     ++diagnosticsDroppedRows_;

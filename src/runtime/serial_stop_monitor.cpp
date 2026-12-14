@@ -21,7 +21,7 @@ bool commandEquals(const char* actual, const char* expected) {
 
 void SerialStopMonitor::begin(Stream& serial) {
   serial_ = &serial;
-  serial_->println(F("Commands: t = A0 test; x/off = stop; r = restart; gh dev on/off/status; a0 diag on/off/reset/status."));
+  serial_->println(F("Commands: t = A0 test; x/off = stop; r = restart; gh dev on/off/status; a0 diag on/off/reset/status; a0 env trace on/off/status."));
 }
 
 bool SerialStopMonitor::update() {
@@ -129,5 +129,17 @@ void SerialStopMonitor::processCommand() {
     a0DiagnosticsCommand_ = A0DiagnosticsCommand::Status;
     a0DiagnosticsCommandPending_ = true;
     serial_->println(F("A0 diagnostics command queued: STATUS"));
+  } else if (commandEquals(commandBuffer_, "a0 env trace on")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::EnvelopeTraceOn;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 envelope trace command queued: ON"));
+  } else if (commandEquals(commandBuffer_, "a0 env trace off")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::EnvelopeTraceOff;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 envelope trace command queued: OFF"));
+  } else if (commandEquals(commandBuffer_, "a0 env trace status")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::EnvelopeTraceStatus;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 envelope trace command queued: STATUS"));
   }
 }

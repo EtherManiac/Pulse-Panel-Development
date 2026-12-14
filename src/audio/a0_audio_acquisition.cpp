@@ -112,6 +112,7 @@ bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
   droppedWindows_ = 0;
   incompleteWindows_ = 0;
   publishedWindows_ = 0;
+  completedWindowSequence_ = 0;
   scanReadErrors_ = 0;
   latestAudioNative_ = 0;
   latestVolumeNative_ = 0;
@@ -178,6 +179,7 @@ bool A0AudioAcquisition::consumeWindow(Window& window) {
 void A0AudioAcquisition::copyWindow(Window& destination,
                                     const volatile Window& source) {
   destination.firstSampleUs = source.firstSampleUs;
+  destination.sequence = source.sequence;
   destination.lastSampleUs = source.lastSampleUs;
   destination.sampleCount = source.sampleCount;
   destination.timerTickCount = source.timerTickCount;
@@ -292,6 +294,7 @@ void A0AudioAcquisition::onAdcScanComplete() {
 }
 
 void A0AudioAcquisition::resetWindow(uint32_t firstSampleUs) {
+  currentWindow_.sequence = 0;
   currentWindow_.firstSampleUs = firstSampleUs;
   currentWindow_.lastSampleUs = firstSampleUs;
   currentWindow_.sampleCount = 0;
@@ -308,6 +311,7 @@ void A0AudioAcquisition::resetWindow(uint32_t firstSampleUs) {
 }
 
 void A0AudioAcquisition::publishWindow(uint32_t nowUs) {
+  currentWindow_.sequence = ++completedWindowSequence_;
   currentWindow_.timerTickCount = timerTicks_;
   currentWindow_.droppedTimerTicks = droppedTimerTicks_;
   if (currentWindow_.sampleCount < minimumValidSamplesPerWindow) {

@@ -20,6 +20,7 @@ class A0AudioAcquisition final {
   static constexpr uint16_t nativeFullScale = 4095;
 
   struct Window {
+    uint32_t sequence = 0;
     uint32_t firstSampleUs = 0;
     uint32_t lastSampleUs = 0;
     uint32_t sampleCount = 0;
@@ -102,6 +103,7 @@ class A0AudioAcquisition final {
   volatile uint32_t droppedWindows_ = 0;
   volatile uint32_t incompleteWindows_ = 0;
   volatile uint32_t publishedWindows_ = 0;
+  volatile uint32_t completedWindowSequence_ = 0;
   volatile uint32_t scanReadErrors_ = 0;
   volatile uint32_t maximumGapUs_ = 0;
   volatile Window currentWindow_;

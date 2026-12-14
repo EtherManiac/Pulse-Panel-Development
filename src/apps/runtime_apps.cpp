@@ -175,6 +175,16 @@ void EqualizerEventApp::handleA0DiagnosticsCommand(
       Serial.println(audioMeter_->diagnosticsEnabled() ? F("ON") : F("OFF"));
       audioMeter_->reportAcquisitionStatus(millis());
       break;
+    case A0DiagnosticsCommand::EnvelopeTraceOn:
+      audioMeter_->setEnvelopeTraceEnabled(true);
+      break;
+    case A0DiagnosticsCommand::EnvelopeTraceOff:
+      audioMeter_->setEnvelopeTraceEnabled(false);
+      break;
+    case A0DiagnosticsCommand::EnvelopeTraceStatus:
+      Serial.print(F("A0 envelope trace: "));
+      Serial.println(audioMeter_->envelopeTraceEnabled() ? F("ON") : F("OFF"));
+      break;
   }
 }
 

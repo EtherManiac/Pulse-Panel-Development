@@ -6,6 +6,9 @@ enum class A0DiagnosticsCommand : uint8_t {
   Disable,
   Reset,
   Status,
+  EnvelopeTraceOn,
+  EnvelopeTraceOff,
+  EnvelopeTraceStatus,
 };
 
 // Cooperative software stop shared by every app. A stop leaves the firmware
