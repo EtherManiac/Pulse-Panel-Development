@@ -24,6 +24,7 @@ class EqualizerEventApp final : public App {
   bool audioAcquisitionActive() const;
   bool volumeSliderReading(uint16_t& reading) const;
   bool voltageMonitorReading(uint16_t& reading) const;
+  void resetTrackNormalization();
 
  private:
   static constexpr uint32_t diagnosticSilenceMs = 5000;
@@ -52,6 +53,7 @@ class EqualizerEventApp final : public App {
   bool diagnosticTestCompletePending_ = false;
   uint8_t diagnosticTestStage_ = diagnosticStageSilence;
   uint32_t diagnosticTestStageStartedMs_ = 0;
+  uint32_t lastTrackSerial_ = 0;
 };
 
 // App 2: the complete visual pattern playlist plus Event overlay.

@@ -21,7 +21,7 @@ bool commandEquals(const char* actual, const char* expected) {
 
 void SerialStopMonitor::begin(Stream& serial) {
   serial_ = &serial;
-  serial_->println(F("Commands: t = A0 test; x/off = stop; r = restart; gh dev on/off/status; a0 diag on/off/reset/status; a0 env trace on/off/status."));
+  serial_->println(F("Commands: t = A0 test; e = A0 EQ test + trace; x/off = stop; r = restart; gh dev on/off/status; a0 diag on/off/reset/status; a0 env trace on/off/status; a0 eq on/off/status; a0 eq trace on/off/status."));
 }
 
 bool SerialStopMonitor::update() {
@@ -39,6 +39,14 @@ bool SerialStopMonitor::update() {
       a0DiagnosticsCommand_ = A0DiagnosticsCommand::Enable;
       a0DiagnosticsCommandPending_ = true;
       serial_->println(F("A0 diagnostics command queued: ON"));
+      continue;
+    }
+
+    // Single-key shortcut for the complete Stage 2D band-analysis run.
+    if (commandLength_ == 0 && lower == 'e') {
+      a0DiagnosticsCommand_ = A0DiagnosticsCommand::BandTest;
+      a0DiagnosticsCommandPending_ = true;
+      serial_->println(F("A0 EQ test command queued: ANALYSIS + TRACE + TEST"));
       continue;
     }
 
@@ -141,5 +149,29 @@ void SerialStopMonitor::processCommand() {
     a0DiagnosticsCommand_ = A0DiagnosticsCommand::EnvelopeTraceStatus;
     a0DiagnosticsCommandPending_ = true;
     serial_->println(F("A0 envelope trace command queued: STATUS"));
+  } else if (commandEquals(commandBuffer_, "a0 eq on")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::BandAnalysisOn;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 EQ analysis command queued: ON"));
+  } else if (commandEquals(commandBuffer_, "a0 eq off")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::BandAnalysisOff;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 EQ analysis command queued: OFF"));
+  } else if (commandEquals(commandBuffer_, "a0 eq status")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::BandAnalysisStatus;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 EQ analysis command queued: STATUS"));
+  } else if (commandEquals(commandBuffer_, "a0 eq trace on")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::BandTraceOn;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 EQ trace command queued: ON"));
+  } else if (commandEquals(commandBuffer_, "a0 eq trace off")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::BandTraceOff;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 EQ trace command queued: OFF"));
+  } else if (commandEquals(commandBuffer_, "a0 eq trace status")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::BandTraceStatus;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 EQ trace command queued: STATUS"));
   }
 }

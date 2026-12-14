@@ -72,6 +72,7 @@ void updateMusicControls(AppContext& context, ShuffledTrackPlayer& tracks) {
 void EqualizerEventApp::begin(AppContext& context) {
   context.panel.clear();
   audioMeter_ = &audioMeterPattern();
+  audioMeter_->initializePalette();
   diagnosticTestPending_ = false;
   diagnosticTestActive_ = false;
   diagnosticTestCompletePending_ = false;
@@ -83,6 +84,8 @@ void EqualizerEventApp::begin(AppContext& context) {
                                     context.controlState};
   visuals_.begin(audioMeterPlaylist(), context.panel, visualContext);
   tracks_.begin(context.audio, AudioConfig::trackCount);
+  lastTrackSerial_ = tracks_.trackSerial();
+  audioMeter_->resetTrackNormalization();
   overlayEvents_.begin(context.panel, visualContext);
   overlaySelector_.reset();
   if (!audioMeter_->startAcquisition(Pins::volumeSlider, Pins::powerSwitch)) {
@@ -96,6 +99,11 @@ void EqualizerEventApp::update(AppContext& context) {
   const uint32_t frameStartedUs = diagnosticsEnabled ? micros() : 0;
   updateMusicControls(context, tracks_);
   tracks_.update();
+  if (tracks_.trackSerial() != lastTrackSerial_ && !diagnosticTestActive_) {
+    lastTrackSerial_ = tracks_.trackSerial();
+    audioMeter_->resetTrackNormalization();
+    audioMeter_->selectNewTrackPalette();
+  }
   updateDiagnosticTest(context);
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
@@ -185,6 +193,34 @@ void EqualizerEventApp::handleA0DiagnosticsCommand(
       Serial.print(F("A0 envelope trace: "));
       Serial.println(audioMeter_->envelopeTraceEnabled() ? F("ON") : F("OFF"));
       break;
+    case A0DiagnosticsCommand::BandAnalysisOn:
+      audioMeter_->setBandAnalysisEnabled(true);
+      break;
+    case A0DiagnosticsCommand::BandAnalysisOff:
+      audioMeter_->setBandAnalysisEnabled(false);
+      break;
+    case A0DiagnosticsCommand::BandAnalysisStatus:
+      audioMeter_->reportBandAnalysisStatus();
+      break;
+    case A0DiagnosticsCommand::BandTraceOn:
+      audioMeter_->setBandTraceEnabled(true);
+      break;
+    case A0DiagnosticsCommand::BandTraceOff:
+      audioMeter_->setBandTraceEnabled(false);
+      break;
+    case A0DiagnosticsCommand::BandTraceStatus:
+      Serial.print(F("A0 EQ trace: "));
+      Serial.println(audioMeter_->bandTraceEnabled() ? F("ON") : F("OFF"));
+      break;
+    case A0DiagnosticsCommand::BandTest:
+      audioMeter_->setBandAnalysisEnabled(true);
+      audioMeter_->setBandTraceEnabled(true);
+      Serial.println(F("A0_EQ_TEST_BEGIN"));
+      audioMeter_->startDiagnostics();
+      diagnosticTestPending_ = true;
+      diagnosticTestActive_ = false;
+      diagnosticTestCompletePending_ = false;
+      break;
   }
 }
 
@@ -203,6 +239,10 @@ bool EqualizerEventApp::volumeSliderReading(uint16_t& reading) const {
 bool EqualizerEventApp::voltageMonitorReading(uint16_t& reading) const {
   return audioMeter_ != nullptr &&
          audioMeter_->voltageMonitorReading(reading);
+}
+
+void EqualizerEventApp::resetTrackNormalization() {
+  if (audioMeter_ != nullptr) audioMeter_->resetTrackNormalization();
 }
 
 void EqualizerEventApp::updateDiagnosticTest(AppContext& context) {
@@ -229,6 +269,10 @@ void EqualizerEventApp::updateDiagnosticTest(AppContext& context) {
     if (diagnosticTestStage_ < diagnosticStageHigh) {
       ++diagnosticTestStage_;
       diagnosticTestStageStartedMs_ = context.nowMs;
+      if (tracks_.restartCurrentTrack()) {
+        Serial.println(F("A0_DIAG_TEST_RESTART,current_track"));
+        lastTrackSerial_ = tracks_.trackSerial();
+      }
       const uint8_t attenuation = diagnosticTestAttenuation();
       audioMeter_->setDiagnosticTestContext(diagnosticTestStage_, attenuation);
       Serial.print(F("A0_DIAG_TEST_STAGE,"));
@@ -268,6 +312,8 @@ void EqualizerEventApp::updateDiagnosticTest(AppContext& context) {
     // attempted to advance already; leave the normal player in charge rather
     // than introducing a second track-selection path here.
   }
+  context.audioState.appliedAttenuation = attenuation;
+  audioMeter_->setAppliedAttenuation(attenuation);
   context.audio.setVolume(attenuation, attenuation);
 }
 

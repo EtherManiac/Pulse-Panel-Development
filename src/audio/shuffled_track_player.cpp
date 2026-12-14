@@ -5,6 +5,7 @@ bool ShuffledTrackPlayer::begin(AudioPlayer& player, uint16_t trackCount) {
   player_ = &player;
   trackCount_ = trackCount;
   nextIndex_ = 0;
+  trackSerial_ = 0;
   for (uint16_t i = 0; i < trackCount_; ++i) {
     order_[i] = AudioConfig::userTrackFirst + i;
   }
@@ -58,7 +59,10 @@ bool ShuffledTrackPlayer::startNextTrack() {
       nextIndex_ = 0;
     }
     formatFilename(filename, sizeof(filename), order_[nextIndex_++]);
-    if (player_->play(filename)) return true;
+    if (player_->play(filename)) {
+      ++trackSerial_;
+      return true;
+    }
   }
   return false;
 }

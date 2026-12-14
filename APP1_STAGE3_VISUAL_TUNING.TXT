@@ -1,0 +1,30 @@
+APP 1 STAGE 3 VISUAL TUNING
+
+Implementation: src/patterns/audio_level_meter_pattern.cpp
+State:         src/patterns/audio_level_meter_pattern.h
+
+Renderer-only tunables are near the top of audio_level_meter_pattern.cpp:
+
+  visualGain                 2.0       normalized amplitude multiplier
+  visualGamma                1.0       response curve exponent
+  visualRiseTauSeconds       0.020     common-height rise time, seconds
+  visualFallTauSeconds       0.100     common-height fall time, seconds
+  curvatureLimitLeds         12.0      maximum signed shape curvature, LEDs
+  derivativeTauSeconds       0.060     slope smoothing time, seconds
+  derivativeDeadbandPerSecond 0.15     slope ignored below this value
+  derivativeFullScalePerSecond 3.0     slope producing full curvature
+
+The source normalized audio path is unchanged. The renderer maps it to a
+common 0..60 LED height, then applies a bounded symmetric curvature. Positive
+normalized slope makes a center-high mountain; negative slope makes a
+center-low valley. Curvature is limited against the common height and the
+remaining headroom before individual bar heights are calculated.
+
+Palette colors are selected in the App 1 pattern only. The eight approved
+five-stop palettes are stored in the same source file and interpolate by
+absolute logical row 0..59. Palette selection occurs once on initial App 1
+entry and once per actual non-diagnostic track change. Pause/resume and
+diagnostic restarts do not select a new palette.
+
+No runtime tuning command was added. The existing A0 diagnostics and optional
+Stage 2D EQ commands remain separate from the normal renderer.

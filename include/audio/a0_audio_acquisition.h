@@ -38,6 +38,16 @@ class A0AudioAcquisition final {
     uint32_t nearHighCount = 0;
   };
 
+  struct RawSample {
+    uint16_t value = 0;
+    uint32_t sequence = 0;
+    uint32_t timestampUs = 0;
+  };
+
+  // 64 entries is 16 ms at 4 kHz. The consumer drains this every render
+  // update; overruns are counted and become explicit analysis gaps.
+  static constexpr uint16_t rawSampleRingCapacity = 64;
+
   A0AudioAcquisition();
 
   bool begin(uint8_t audioPin, uint8_t volumePin, uint8_t voltagePin);
@@ -50,6 +60,13 @@ class A0AudioAcquisition final {
   // consume the previous window before another completed, droppedWindows()
   // is incremented and only the newest window is retained.
   bool consumeWindow(Window& window);
+
+  // Optional single-producer/single-consumer tap for diagnostic analysis.
+  // It is completely bypassed in the normal App 1 path.
+  void setRawSampleTapEnabled(bool enabled);
+  bool consumeRawSample(RawSample& sample);
+  bool rawSampleTapEnabled() const { return rawSampleTapEnabled_; }
+  uint32_t rawSampleTapDrops() const { return rawSampleTapDrops_; }
 
   bool volumeReading(uint16_t& reading) const;
   bool voltageReading(uint16_t& reading) const;
@@ -108,4 +125,10 @@ class A0AudioAcquisition final {
   volatile uint32_t maximumGapUs_ = 0;
   volatile Window currentWindow_;
   volatile Window completedWindow_;
+  volatile bool rawSampleTapEnabled_ = false;
+  volatile uint16_t rawSampleWrite_ = 0;
+  volatile uint16_t rawSampleRead_ = 0;
+  volatile uint32_t rawSampleSequence_ = 0;
+  volatile uint32_t rawSampleTapDrops_ = 0;
+  RawSample rawSampleRing_[rawSampleRingCapacity] = {};
 };

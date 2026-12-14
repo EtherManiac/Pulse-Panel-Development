@@ -12,13 +12,15 @@ class ShuffledTrackPlayer {
   void next();
   void previous();
   void togglePause();
+  bool restartCurrentTrack();
+  uint32_t trackSerial() const { return trackSerial_; }
  private:
   void shuffleOrder();
   bool startNextTrack();
-  bool restartCurrentTrack();
   void formatFilename(char* output, size_t outputLength, uint16_t trackNumber);
   AudioPlayer* player_ = nullptr;
   uint16_t order_[AudioConfig::maximumSupportedTracks];
   uint16_t trackCount_ = 0;
   uint16_t nextIndex_ = 0;
+  uint32_t trackSerial_ = 0;
 };

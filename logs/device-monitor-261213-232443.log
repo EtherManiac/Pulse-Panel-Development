@@ -1,0 +1,103 @@
+Initializing VS1053...
+VS1053 ready
+Initializing SD card...
+SD card ready
+Audio hardware ready
+Starting app 1/5: Equalizer + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Commands: t = A0 test; e = A0 EQ test + trace; x/off = stop; r = restart; gh dev on/off/status; a0 diag on/off/reset/status; a0 env trace on/off/status; a0 eq on/off/status; a0 eq trace on/off/status.
+A0_ACQ_STOP
+Switching to app 2/5: Playlist + Event
+Playlist visual: 23 Warp Tunnel
+Playlist overlay started: 05 Contrast Inversion
+Playlist overlay complete: 05 Contrast Inversion
+Playlist overlay started: 11 Impact Cross
+Playlist overlay complete: 11 Impact Cross
+Playlist overlay started: 02 Blackout Shock
+Playlist overlay complete: 02 Blackout Shock
+Playlist overlay started: 13 Guillotine
+Playlist overlay complete: 13 Guillotine
+Playlist overlay started: 08 Color Slam
+Playlist overlay trigger ignored during dead time
+Playlist overlay complete: 08 Color Slam
+Playlist visual: 10 Twinkle
+Playlist overlay started: 10 Monochrome Freeze
+Switching to app 3/5: Event Only
+Event Mode: Tetris idle home ready; Fireworks Show 9005 armed
+Fireworks Show 9005 started
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay cap reached; trigger ignored
+Silent overlay cap reached; trigger ignored
+Silent overlay cap reached; trigger ignored
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay cap reached; trigger ignored
+Silent overlay cap reached; trigger ignored
+Silent overlay cap reached; trigger ignored
+Silent overlay cap reached; trigger ignored
+Silent overlay cap reached; trigger ignored
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Fireworks Show 9005 complete
+Event Mode: Tetris idle home resumed
+Switching to app 4/5: Guitar Hero
+Guitar Hero preview started: 8600.mp3 (Take Me Out)
+Guitar Hero app started; song menu ready.
+Guitar Hero preview started: 8601.mp3 (Free Bird)
+Guitar Hero song confirmed; confirmation cue started.
+Guitar Hero startup cue and target reveal started.
+Guitar Hero startup track complete
+Guitar Hero Free Bird visual pre-roll started.
+Guitar Hero playback started: song=Free Bird, full_track_id=8701, chart_count=1098, timing_request_ms=202212, chart_origin_ms=202312, audio_offset_ms=0, system_sync_offset_ms=100, effective_chart_origin_offset_ms=100, chart_time_scale=10000/10000
+Guitar Hero Star Power activated at chart_ms=84433
+Guitar Hero Star Power expired.
+Guitar Hero failure: health reached zero.
+Guitar Hero preview started: 8601.mp3 (Free Bird)
+Guitar Hero preview started: 8600.mp3 (Take Me Out)
+Switching to app 5/5: Simon Says
+Simon Says audio accepted: 9006.mp3
+Simon Says App 5 ready
+Simon Says: new game
+Simon Says level 1
+Simon Says final press button=2 sample=8155
+Simon Says level clear at level 1
+Simon Says level 2
+Simon Says: incorrect answer; lives=4
+Simon Says audio accepted: 8003.mp3
+Simon Says: incorrect answer; lives=3
+Simon Says audio accepted: 8003.mp3
+Simon Says: incorrect answer; lives=2
+Simon Says audio accepted: 8003.mp3
+Simon Says: incorrect answer; lives=1
+Simon Says audio accepted: 8003.mp3
+Simon Says: incorrect answer; lives=0
+Simon Says audio accepted: 8001.mp3
+Switching to app 1/5: Equalizer + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Equalizer overlay started: 06 White Scan Beam
+Equalizer overlay complete: 06 White Scan Beam
+Equalizer overlay started: 04 Closing Shutter
+Equalizer overlay complete: 04 Closing Shutter
+Equalizer overlay started: 07 Center-Out Flood
+Equalizer overlay complete: 07 Center-Out Flood
+Equalizer overlay started: 14 Energy Clamp
+Equalizer overlay complete: 14 Energy Clamp
+Equalizer overlay started: 05 Contrast Inversion
+Equalizer overlay complete: 05 Contrast Inversion
+Equalizer overlay started: 03 Color Takeover
+Equalizer overlay complete: 03 Color Takeover
+Equalizer overlay started: 13 Guillotine
+Equalizer overlay complete: 13 Guillotine
+Equalizer overlay started: 02 Blackout Shock
+Equalizer overlay complete: 02 Blackout Shock
+Equalizer overlay started: 01 White Curtain Wipe
+Equalizer overlay complete: 01 White Curtain Wipe

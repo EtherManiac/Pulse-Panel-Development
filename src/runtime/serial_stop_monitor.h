@@ -9,6 +9,13 @@ enum class A0DiagnosticsCommand : uint8_t {
   EnvelopeTraceOn,
   EnvelopeTraceOff,
   EnvelopeTraceStatus,
+  BandAnalysisOn,
+  BandAnalysisOff,
+  BandAnalysisStatus,
+  BandTraceOn,
+  BandTraceOff,
+  BandTraceStatus,
+  BandTest,
 };
 
 // Cooperative software stop shared by every app. A stop leaves the firmware

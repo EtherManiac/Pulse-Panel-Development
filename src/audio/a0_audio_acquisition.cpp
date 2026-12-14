@@ -118,6 +118,10 @@ bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
   latestVolumeNative_ = 0;
   latestVoltageNative_ = 0;
   maximumGapUs_ = 0;
+  rawSampleWrite_ = 0;
+  rawSampleRead_ = 0;
+  rawSampleSequence_ = 0;
+  rawSampleTapDrops_ = 0;
   adcBusy_ = false;
   completedWindowReady_ = false;
   volumeReady_ = false;
@@ -172,6 +176,29 @@ bool A0AudioAcquisition::consumeWindow(Window& window) {
   noInterrupts();
   copyWindow(window, completedWindow_);
   completedWindowReady_ = false;
+  interrupts();
+  return true;
+}
+
+void A0AudioAcquisition::setRawSampleTapEnabled(bool enabled) {
+  noInterrupts();
+  rawSampleTapEnabled_ = enabled;
+  rawSampleWrite_ = 0;
+  rawSampleRead_ = 0;
+  rawSampleSequence_ = 0;
+  rawSampleTapDrops_ = 0;
+  interrupts();
+}
+
+bool A0AudioAcquisition::consumeRawSample(RawSample& sample) {
+  noInterrupts();
+  if (rawSampleRead_ == rawSampleWrite_) {
+    interrupts();
+    return false;
+  }
+  sample = rawSampleRing_[rawSampleRead_];
+  rawSampleRead_ = static_cast<uint16_t>(
+      (rawSampleRead_ + 1U) % rawSampleRingCapacity);
   interrupts();
   return true;
 }
@@ -266,6 +293,20 @@ void A0AudioAcquisition::onAdcScanComplete() {
   volumeReady_ = true;
   voltageReady_ = true;
   ++totalSamples_;
+
+  if (rawSampleTapEnabled_) {
+    const uint16_t nextWrite = static_cast<uint16_t>(
+        (rawSampleWrite_ + 1U) % rawSampleRingCapacity);
+    const uint32_t sequence = ++rawSampleSequence_;
+    if (nextWrite == rawSampleRead_) {
+      ++rawSampleTapDrops_;
+    } else {
+      rawSampleRing_[rawSampleWrite_].value = sample;
+      rawSampleRing_[rawSampleWrite_].sequence = sequence;
+      rawSampleRing_[rawSampleWrite_].timestampUs = sampleUs;
+      rawSampleWrite_ = nextWrite;
+    }
+  }
 
   if (currentWindow_.sampleCount == 0) {
     resetWindow(sampleUs);

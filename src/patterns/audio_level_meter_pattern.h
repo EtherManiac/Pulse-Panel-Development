@@ -1,6 +1,7 @@
 #pragma once
 #include "patterns/pattern.h"
 #include "audio/a0_audio_acquisition.h"
+#include "audio/a0_band_analysis.h"
 
 // Migrated from LED_CONTROLLER_copy_EQ. It is an amplitude/envelope meter,
 // not a frequency-band equalizer, so the new name describes its behavior.
@@ -20,6 +21,15 @@ class AudioLevelMeterPattern final : public Pattern {
   void setDiagnosticTestContext(uint8_t stage, uint8_t attenuation);
   void setEnvelopeTraceEnabled(bool enabled);
   bool envelopeTraceEnabled() const;
+  void setBandAnalysisEnabled(bool enabled);
+  bool bandAnalysisEnabled() const;
+  void setBandTraceEnabled(bool enabled);
+  bool bandTraceEnabled() const;
+  void reportBandAnalysisStatus() const;
+  void setAppliedAttenuation(uint8_t attenuation);
+  void resetTrackNormalization();
+  void initializePalette();
+  void selectNewTrackPalette();
   bool startAcquisition(uint8_t volumePin, uint8_t voltagePin);
   void stopAcquisition();
   bool acquisitionActive() const;
@@ -29,30 +39,50 @@ class AudioLevelMeterPattern final : public Pattern {
   void recordSample(uint16_t sample, uint32_t sampleUs);
   void recordAcquisitionWindow(const A0AudioAcquisition::Window& window,
                                float rawRms, float compensatedRms,
-                               float envelope);
+                               float envelope, float volumeEnvelope,
+                               float normalized);
   float applyNoiseCompensation(float rmsAc, bool playbackPlaying);
   float updateEnvelope(float compensatedRms, uint32_t sampleUs);
   void resetEnvelopeCalibration();
+  void clearTrackNormalization();
   void updateNoiseFloor(float rawRms, uint32_t sampleUs,
                         bool playbackPlaying);
+  void updateVolumeCompensation(uint8_t attenuation);
+  float updateVolumeEnvelope(float compensatedRms, uint32_t sampleUs);
+  void learnTrackReference(float volumeEnvelope, uint32_t sampleUs,
+                           bool playbackPlaying);
   void writeEnvelopeTraceHeader();
   void writeEnvelopeTraceLine(const A0AudioAcquisition::Window& window,
                               float rawRms, float compensatedRms,
-                              float envelope);
+                              float envelope, float volumeEnvelope,
+                              float normalized);
   void updateDisplayFromAmplitude(LedPanel& panel, const VisualContext& context,
                                   float amplitude);
+  void resetVisualMotion();
+  void updateAudioDerivative(float normalized, uint32_t sampleUs,
+                             bool valid);
+  float applyCurvatureLimits(float commonHeight, float curvature) const;
   void recordRuntimeState(uint32_t nowMs, bool playbackPlaying,
                           bool playbackPaused, bool overlayActive);
   void resetDiagnosticWindow(uint32_t nowMs);
+  void processBandSamples(bool playbackPlaying);
+  void resetBandDiagnosticState();
+  void writeBandTraceHeader();
+  void writeBandTraceLine(const A0BandAnalysis::Window& window,
+                          const uint16_t* noise, const uint16_t* compensated,
+                          const int16_t* snr, uint8_t validMask);
+  void reportBandSummary(uint32_t elapsedMs);
   bool writeDiagnosticLine(const char* line);
   void writeDiagnosticHeader();
   CRGB colorForHeight(uint16_t position) const;
+  CRGB paletteColor(uint16_t position) const;
   uint8_t analogPin_;
   uint8_t barMask_;
   A0AudioAcquisition acquisition_;
   float dcEstimate_ = 2048.0f;
   float envelope_ = 0.0f;
   float displayEnvelope_ = 0.0f;
+  float volumeEnvelope_ = 0.0f;
   float peak_ = 64.0f;
   float noiseFloorRms_ = 0.0f;
   bool noiseBaselineInitialized_ = false;
@@ -63,10 +93,43 @@ class AudioLevelMeterPattern final : public Pattern {
   bool noiseCalibrationLocked_ = false;
   bool envelopeHasTimestamp_ = false;
   uint32_t envelopeLastSampleUs_ = 0;
+  bool volumeEnvelopeHasTimestamp_ = false;
+  uint32_t volumeEnvelopeLastSampleUs_ = 0;
+  uint8_t appliedAttenuation_ = 36;
+  float volumeCompensationFactor_ = 1.0f;
+  static constexpr uint8_t normalizationReferenceAttenuation = 36;
+  static constexpr float maximumCompensationFactor = 4.0f;
+  static constexpr uint16_t normalizationStartupReference = 128;
+  static constexpr uint16_t normalizationMaximumReference = 8191;
+  static constexpr uint8_t normalizationHistogramBins = 64;
+  static constexpr uint16_t normalizationHistorySize = 256;
+  uint8_t normalizationHistory_[normalizationHistorySize] = {};
+  uint16_t normalizationHistogram_[normalizationHistogramBins] = {};
+  uint16_t normalizationHistoryCount_ = 0;
+  uint16_t normalizationHistoryIndex_ = 0;
+  uint8_t normalizationDecimation_ = 0;
+  uint32_t normalizationStartUs_ = 0;
+  uint32_t normalizationLastUpdateUs_ = 0;
+  float trackReference_ = normalizationStartupReference;
+  bool normalizationLearning_ = false;
+  bool normalizationHasReference_ = false;
   float lastBeatValue_ = 0.0f;
   uint32_t lastSampleUs_ = 0;
   uint32_t lastBeatMs_ = 0;
-  uint8_t maximumHeight_[LedConfig::barCount] = {60, 60, 60, 60, 60};
+  float visualHeight_ = 0.0f;
+  float visualCurvature_ = 0.0f;
+  float targetVisualHeight_ = 0.0f;
+  float targetVisualCurvature_ = 0.0f;
+  float normalizedAudio_ = 0.0f;
+  float derivative_ = 0.0f;
+  float lastDerivativeInput_ = 0.0f;
+  bool derivativeHasSample_ = false;
+  uint32_t derivativeLastSampleUs_ = 0;
+  bool visualHasRenderTime_ = false;
+  uint32_t lastRenderMs_ = 0;
+  bool lastTrackPlaying_ = false;
+  uint8_t paletteIndex_ = 0;
+  bool paletteInitialized_ = false;
 
   bool diagnosticsEnabled_ = false;
   bool diagnosticsHeaderPending_ = false;
@@ -107,11 +170,16 @@ class AudioLevelMeterPattern final : public Pattern {
   uint8_t diagnosticsVolumeAttenuation_ = 255;
   uint32_t diagnosticsAcquisitionStartSamples_ = 0;
   float diagnosticsCompensatedSum_ = 0.0f;
+  float diagnosticsVolumeEnvelopeSum_ = 0.0f;
+  float diagnosticsNormalizedSum_ = 0.0f;
+  float diagnosticsNormalizedMin_ = 0.0f;
+  float diagnosticsNormalizedMax_ = 0.0f;
   float diagnosticsEnvelopeSum_ = 0.0f;
   float diagnosticsEnvelopeMin_ = 0.0f;
   float diagnosticsEnvelopeMax_ = 0.0f;
   uint32_t diagnosticsEnvelopeWindows_ = 0;
   uint32_t diagnosticsEnvelopeZeroWindows_ = 0;
+  uint32_t diagnosticsNormalizedZeroWindows_ = 0;
   uint32_t diagnosticsMissingEnvelopeWindows_ = 0;
   uint32_t diagnosticsLastEnvelopeSequence_ = 0;
   bool diagnosticsHasEnvelopeSequence_ = false;
@@ -119,4 +187,21 @@ class AudioLevelMeterPattern final : public Pattern {
   bool envelopeTraceHeaderPending_ = false;
   uint32_t envelopeTraceRows_ = 0;
   uint32_t envelopeTraceDroppedRows_ = 0;
+  A0BandAnalysis bandAnalysis_;
+  bool bandAnalysisEnabled_ = false;
+  bool bandTraceEnabled_ = false;
+  bool bandTraceHeaderPending_ = false;
+  uint32_t bandTraceRows_ = 0;
+  uint32_t bandTraceDroppedRows_ = 0;
+  static constexpr uint8_t bandNoiseCapacity = 16;
+  uint16_t bandNoiseSamples_[A0BandAnalysis::bandCount][bandNoiseCapacity] = {};
+  uint8_t bandNoiseSampleCount_ = 0;
+  bool bandNoiseLocked_ = false;
+  float bandNoiseFloor_[A0BandAnalysis::bandCount] = {};
+  uint32_t bandWindowCount_ = 0;
+  uint32_t bandValidWindows_ = 0;
+  uint32_t bandRawGapCount_ = 0;
+  uint64_t bandRawSum_[A0BandAnalysis::bandCount] = {};
+  uint64_t bandCompensatedSum_[A0BandAnalysis::bandCount] = {};
+  uint32_t bandValidCount_[A0BandAnalysis::bandCount] = {};
 };

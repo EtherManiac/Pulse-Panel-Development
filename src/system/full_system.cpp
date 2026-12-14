@@ -55,6 +55,7 @@ void FullSystem::updateVolumeFromSlider() {
   if (attenuation == lastSliderAttenuation_) return;
 
   lastSliderAttenuation_ = attenuation;
+  audioState_.appliedAttenuation = attenuation;
   audio_.setVolume(attenuation, attenuation);
 }
 

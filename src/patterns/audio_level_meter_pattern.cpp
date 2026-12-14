@@ -4,6 +4,31 @@
 #include <stdio.h>
 #include <string.h>
 
+namespace {
+// App 1 renderer tuning only. Audio acquisition and normalization use their
+// existing constants and are deliberately not coupled to these values.
+constexpr float visualGain = 2.0f;
+constexpr float visualGamma = 1.0f;
+constexpr float visualRiseTauSeconds = 0.020f;
+constexpr float visualFallTauSeconds = 0.100f;
+constexpr float curvatureLimitLeds = 12.0f;
+constexpr float derivativeTauSeconds = 0.060f;
+constexpr float derivativeDeadbandPerSecond = 0.15f;
+constexpr float derivativeFullScalePerSecond = 3.0f;
+constexpr uint8_t paletteStopCount = 5;
+constexpr uint8_t paletteCount = 8;
+const CRGB paletteStops[paletteCount][paletteStopCount] = {
+    {CRGB(0x07, 0x3F, 0xA9), CRGB(0x00, 0xB7, 0xD9), CRGB(0x00, 0xED, 0x91), CRGB(0xB5, 0xFF, 0xBC), CRGB(0xEC, 0xFF, 0xFF)},
+    {CRGB(0xA3, 0x08, 0x30), CRGB(0xFF, 0x38, 0x24), CRGB(0xFF, 0x85, 0x00), CRGB(0xFF, 0xDA, 0x50), CRGB(0xFF, 0xF4, 0xCF)},
+    {CRGB(0x28, 0x21, 0xB0), CRGB(0x78, 0x41, 0xEE), CRGB(0xD5, 0x28, 0xFA), CRGB(0xFF, 0x76, 0xCF), CRGB(0xFF, 0xE1, 0xFF)},
+    {CRGB(0x15, 0x32, 0xAD), CRGB(0x19, 0x78, 0xEC), CRGB(0x21, 0xC7, 0xFF), CRGB(0x9F, 0xEF, 0xFF), CRGB(0xF0, 0xFF, 0xFF)},
+    {CRGB(0x51, 0x27, 0xB4), CRGB(0xB8, 0x2B, 0xA3), CRGB(0xF4, 0x4E, 0x78), CRGB(0xFF, 0x99, 0x57), CRGB(0xFF, 0xDE, 0xB0)},
+    {CRGB(0x07, 0x5C, 0x3D), CRGB(0x12, 0xAF, 0x38), CRGB(0x75, 0xEB, 0x16), CRGB(0xD7, 0xFF, 0x36), CRGB(0xF8, 0xFF, 0xD1)},
+    {CRGB(0x9B, 0x29, 0x10), CRGB(0xCF, 0x63, 0x10), CRGB(0xEF, 0xA8, 0x1C), CRGB(0xFF, 0xDE, 0x69), CRGB(0xFF, 0xF8, 0xDC)},
+    {CRGB(0x14, 0x2B, 0xD0), CRGB(0x32, 0x6B, 0xFF), CRGB(0xB7, 0x2A, 0xF1), CRGB(0xFF, 0x39, 0xB9), CRGB(0xFF, 0xBF, 0xED)},
+};
+}
+
 AudioLevelMeterPattern::AudioLevelMeterPattern(uint8_t analogPin, uint8_t barMask)
     : analogPin_(analogPin), barMask_(barMask) {}
 
@@ -13,16 +38,20 @@ void AudioLevelMeterPattern::begin(LedPanel& panel, const VisualContext&) {
   diagnosticsHeaderOffset_ = 0;
   diagnosticsHasLastSample_ = false;
   diagnosticsRuntimeInitialized_ = false;
+  bandAnalysisEnabled_ = false;
+  bandTraceEnabled_ = false;
+  resetBandDiagnosticState();
   dcEstimate_ = static_cast<float>(A0AudioAcquisition::nativeFullScale) * 0.5f;
   envelope_ = 0.0f;
   displayEnvelope_ = 0.0f;
   peak_ = 64.0f;
   resetEnvelopeCalibration();
+  clearTrackNormalization();
+  resetVisualMotion();
   lastBeatValue_ = 0.0f;
   lastSampleUs_ = micros();
   lastBeatMs_ = 0;
   for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-    maximumHeight_[bar] = LedConfig::ledsPerBar;
     if (barMask_ & (1U << bar)) panel.fillBar(bar, CRGB::Black);
   }
 }
@@ -33,32 +62,54 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
     writeEnvelopeTraceHeader();
     if (envelopeTraceHeaderPending_) return false;
   }
+  if (diagnosticsEnabled_ && bandAnalysisEnabled_ && bandTraceEnabled_ &&
+      bandTraceHeaderPending_) {
+    writeBandTraceHeader();
+    if (bandTraceHeaderPending_) return false;
+  }
+  if (diagnosticsEnabled_ && bandAnalysisEnabled_) {
+    processBandSamples(context.audio.trackPlaying);
+  }
   uint32_t nowUs = micros();
   uint16_t sampleNative = 0;
   float rawRms = 0.0f;
   float compensatedRms = 0.0f;
   float envelope = envelope_;
+  float normalized = 0.0f;
   A0AudioAcquisition::Window window;
+  bool audioWindowValid = false;
 
   if (acquisition_.active()) {
     // The timer and ADC callbacks do all acquisition work. The render loop
     // only consumes a completed 20 ms summary; it never calls analogRead().
-    if (!acquisition_.consumeWindow(window) || window.sampleCount == 0) {
-      return false;
-    }
-    nowUs = window.lastSampleUs;
-    sampleNative = static_cast<uint16_t>(window.sumAdc / window.sampleCount);
-    const double mean = static_cast<double>(window.sumAdc) /
+    const bool hasWindow = acquisition_.consumeWindow(window) &&
+                           window.sampleCount != 0;
+    if (hasWindow) {
+      audioWindowValid = true;
+      nowUs = window.lastSampleUs;
+      sampleNative = static_cast<uint16_t>(window.sumAdc / window.sampleCount);
+      const double mean = static_cast<double>(window.sumAdc) /
                         static_cast<double>(window.sampleCount);
-    double variance = static_cast<double>(window.sumAdcSquared) /
+      double variance = static_cast<double>(window.sumAdcSquared) /
                       static_cast<double>(window.sampleCount) - mean * mean;
-    if (variance < 0.0) variance = 0.0;
-    rawRms = static_cast<float>(sqrt(variance));
-    updateNoiseFloor(rawRms, window.lastSampleUs, context.audio.trackPlaying);
-    compensatedRms = applyNoiseCompensation(rawRms, context.audio.trackPlaying);
-    envelope = updateEnvelope(compensatedRms, window.lastSampleUs);
-    if (diagnosticsEnabled_) {
-      recordAcquisitionWindow(window, rawRms, compensatedRms, envelope);
+      if (variance < 0.0) variance = 0.0;
+      rawRms = static_cast<float>(sqrt(variance));
+      updateVolumeCompensation(context.audio.appliedAttenuation);
+      updateNoiseFloor(rawRms, window.lastSampleUs, context.audio.trackPlaying);
+      compensatedRms = applyNoiseCompensation(rawRms, context.audio.trackPlaying);
+      envelope = updateEnvelope(compensatedRms, window.lastSampleUs);
+      const float volumeEnvelope = updateVolumeEnvelope(compensatedRms *
+                                                       volumeCompensationFactor_,
+                                                       window.lastSampleUs);
+      learnTrackReference(volumeEnvelope, window.lastSampleUs,
+                        context.audio.trackPlaying);
+      normalized = constrain(volumeEnvelope / trackReference_, 0.0f, 1.0f);
+      updateAudioDerivative(normalized, window.lastSampleUs, true);
+      if (diagnosticsEnabled_) {
+        recordAcquisitionWindow(window, rawRms, compensatedRms, envelope,
+                              volumeEnvelope, normalized);
+      }
+      normalizedAudio_ = normalized;
     }
   } else {
     if (nowUs - lastSampleUs_ < 200UL) return false;
@@ -70,9 +121,21 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
     const float sample = static_cast<float>(sampleNative);
     dcEstimate_ += 0.0025f * (sample - dcEstimate_);
     rawRms = fabsf(sample - dcEstimate_);
+    updateVolumeCompensation(context.audio.appliedAttenuation);
     updateNoiseFloor(rawRms, nowUs, context.audio.trackPlaying);
     compensatedRms = applyNoiseCompensation(rawRms, context.audio.trackPlaying);
     envelope = updateEnvelope(compensatedRms, nowUs);
+    const float volumeEnvelope = updateVolumeEnvelope(
+        compensatedRms * volumeCompensationFactor_, nowUs);
+    learnTrackReference(volumeEnvelope, nowUs, context.audio.trackPlaying);
+    normalized = constrain(volumeEnvelope / trackReference_, 0.0f, 1.0f);
+    updateAudioDerivative(normalized, nowUs, true);
+    normalizedAudio_ = normalized;
+  }
+
+  if (acquisition_.active() && !audioWindowValid && derivativeHasSample_ &&
+      nowUs - derivativeLastSampleUs_ > 200000UL) {
+    resetVisualMotion();
   }
 
   if (acquisition_.active()) {
@@ -84,8 +147,12 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
   // Keep paused-state blanking as a display policy, not as part of signal
   // compensation. Diagnostics continue to expose the real envelope while
   // the normal paused display remains visually quiet.
+  if (context.audio.trackPlaying != lastTrackPlaying_) {
+    resetVisualMotion();
+  }
+  lastTrackPlaying_ = context.audio.trackPlaying;
   updateDisplayFromAmplitude(panel, context,
-                             context.audio.trackPlaying ? envelope : 0.0f);
+                             context.audio.trackPlaying ? normalizedAudio_ : 0.0f);
   (void)nowUs;
   return false;
 }
@@ -152,39 +219,224 @@ float AudioLevelMeterPattern::updateEnvelope(float compensatedRms,
   return envelope_;
 }
 
-void AudioLevelMeterPattern::updateDisplayFromAmplitude(
-    LedPanel& panel, const VisualContext& context, float amplitude) {
-  const float response = amplitude > displayEnvelope_ ? 0.50f : 0.06f;
-  displayEnvelope_ += response * (amplitude - displayEnvelope_);
-  if (displayEnvelope_ > peak_) peak_ = displayEnvelope_;
-  else peak_ = max(64.0f, peak_ * 0.9975f);
+void AudioLevelMeterPattern::updateVolumeCompensation(uint8_t attenuation) {
+  attenuation = min<uint8_t>(80U, attenuation);
+  if (attenuation == appliedAttenuation_) return;
+  appliedAttenuation_ = attenuation;
+  const float exponent = (static_cast<float>(attenuation) -
+                          normalizationReferenceAttenuation) / 40.0f;
+  volumeCompensationFactor_ = constrain(powf(10.0f, exponent),
+                                        1.0f / maximumCompensationFactor,
+                                        maximumCompensationFactor);
+}
 
-  const float minimumReference = max(64.0f, noiseFloorRms_ * 2.0f + 32.0f);
-  const float reference = max(peak_, minimumReference);
-  float normalized = constrain(displayEnvelope_ / reference, 0.0f, 1.0f);
-  const bool beatAllowed = context.audio.trackPlaying &&
-                           context.nowMs - lastBeatMs_ > 140U;
-  if (beatAllowed && normalized >= 0.16f && lastBeatValue_ < 0.12f) {
-    lastBeatMs_ = context.nowMs;
-    if (diagnosticsEnabled_) ++diagnosticsTransientCount_;
-    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-      maximumHeight_[bar] = random(30, 61);
+float AudioLevelMeterPattern::updateVolumeEnvelope(float compensatedRms,
+                                                   uint32_t sampleUs) {
+  if (!volumeEnvelopeHasTimestamp_) {
+    volumeEnvelopeHasTimestamp_ = true;
+    volumeEnvelopeLastSampleUs_ = sampleUs;
+    volumeEnvelope_ = compensatedRms;
+    return volumeEnvelope_;
+  }
+  const uint32_t elapsedUs = sampleUs - volumeEnvelopeLastSampleUs_;
+  volumeEnvelopeLastSampleUs_ = sampleUs;
+  const float dt = constrain(elapsedUs * 0.000001f, 0.001f, 0.250f);
+  const float tau = compensatedRms > volumeEnvelope_ ? 0.010f : 0.080f;
+  const float alpha = 1.0f - expf(-dt / tau);
+  volumeEnvelope_ += alpha * (compensatedRms - volumeEnvelope_);
+  return volumeEnvelope_;
+}
+
+void AudioLevelMeterPattern::clearTrackNormalization() {
+  for (uint8_t& value : normalizationHistory_) value = 0;
+  for (uint16_t& value : normalizationHistogram_) value = 0;
+  normalizationHistoryCount_ = 0;
+  normalizationHistoryIndex_ = 0;
+  normalizationDecimation_ = 0;
+  normalizationStartUs_ = 0;
+  normalizationLastUpdateUs_ = 0;
+  trackReference_ = normalizationStartupReference;
+  normalizationLearning_ = false;
+  normalizationHasReference_ = false;
+  volumeEnvelope_ = 0.0f;
+  volumeEnvelopeHasTimestamp_ = false;
+  volumeEnvelopeLastSampleUs_ = 0;
+}
+
+void AudioLevelMeterPattern::learnTrackReference(float volumeEnvelope,
+                                                 uint32_t sampleUs,
+                                                 bool playbackPlaying) {
+  if (!playbackPlaying) return;
+  if (normalizationStartUs_ == 0) normalizationStartUs_ = sampleUs;
+  if (sampleUs - normalizationStartUs_ < 4000000UL) return;
+
+  const float noiseMargin = max(1.0f, noiseFloorRms_ *
+                                      volumeCompensationFactor_ * 1.25f);
+  if (volumeEnvelope <= noiseMargin || volumeEnvelope >=
+      normalizationMaximumReference) return;
+
+  const uint16_t bounded = static_cast<uint16_t>(min<float>(
+      normalizationMaximumReference - 1U, max(0.0f, volumeEnvelope)));
+  if (++normalizationDecimation_ < 4U) return;
+  normalizationDecimation_ = 0;
+  const uint8_t bin = static_cast<uint8_t>(
+      (static_cast<uint32_t>(bounded) * normalizationHistogramBins) /
+      normalizationMaximumReference);
+  if (normalizationHistoryCount_ == normalizationHistorySize) {
+    --normalizationHistogram_[normalizationHistory_[normalizationHistoryIndex_]];
+  } else {
+    ++normalizationHistoryCount_;
+  }
+  normalizationHistory_[normalizationHistoryIndex_] = bin;
+  ++normalizationHistogram_[bin];
+  normalizationHistoryIndex_ =
+      (normalizationHistoryIndex_ + 1U) % normalizationHistorySize;
+  normalizationLearning_ = true;
+
+  if (sampleUs - normalizationLastUpdateUs_ < 1000000UL ||
+      normalizationHistoryCount_ < 16U) return;
+  normalizationLastUpdateUs_ = sampleUs;
+  const uint16_t targetRank = static_cast<uint16_t>(
+      (static_cast<uint32_t>(normalizationHistoryCount_) * 95U + 99U) / 100U);
+  uint16_t cumulative = 0;
+  uint8_t percentileBin = normalizationHistogramBins - 1U;
+  for (uint8_t i = 0; i < normalizationHistogramBins; ++i) {
+    cumulative += normalizationHistogram_[i];
+    if (cumulative >= targetRank) {
+      percentileBin = i;
+      break;
     }
   }
-  lastBeatValue_ = normalized;
+  const float percentile = (static_cast<float>(percentileBin) + 0.5f) *
+                           normalizationMaximumReference /
+                           normalizationHistogramBins;
+  const float targetReference = constrain(percentile / 0.90f,
+                                          static_cast<float>(normalizationStartupReference),
+                                          static_cast<float>(normalizationMaximumReference));
+  const float alpha = targetReference > trackReference_ ? 0.15f : 0.03f;
+  trackReference_ += alpha * (targetReference - trackReference_);
+  normalizationHasReference_ = true;
+}
+
+void AudioLevelMeterPattern::updateDisplayFromAmplitude(
+    LedPanel& panel, const VisualContext& context, float amplitude) {
+  // Renderer-only mapping. This never feeds back into adaptive normalization.
+  amplitude = constrain(amplitude, 0.0f, 1.0f);
+  targetVisualHeight_ = constrain(powf(amplitude, visualGamma) * visualGain *
+                                      LedConfig::ledsPerBar,
+                                  0.0f,
+                                  static_cast<float>(LedConfig::ledsPerBar));
+  if (!visualHasRenderTime_) {
+    visualHasRenderTime_ = true;
+    lastRenderMs_ = context.nowMs;
+  }
+  const float dt = constrain((context.nowMs - lastRenderMs_) * 0.001f,
+                             0.001f, 0.100f);
+  lastRenderMs_ = context.nowMs;
+  const float heightTau = targetVisualHeight_ > visualHeight_
+                              ? visualRiseTauSeconds
+                              : visualFallTauSeconds;
+  visualHeight_ += (1.0f - expf(-dt / heightTau)) *
+                   (targetVisualHeight_ - visualHeight_);
+  targetVisualCurvature_ = applyCurvatureLimits(targetVisualHeight_,
+                                                targetVisualCurvature_);
+  const float curvatureTau = fabsf(targetVisualCurvature_) >
+                                     fabsf(visualCurvature_)
+                                 ? visualRiseTauSeconds
+                                 : visualFallTauSeconds;
+  visualCurvature_ += (1.0f - expf(-dt / curvatureTau)) *
+                      (targetVisualCurvature_ - visualCurvature_);
 
   if (diagnosticsEnabled_) {
     ++diagnosticsDisplayCount_;
-    if (normalized >= 1.0f) ++diagnosticsSaturatedDisplayCount_;
-  }
-  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-    if (!(barMask_ & (1U << bar))) continue;
-    const uint16_t height = static_cast<uint16_t>(normalized * maximumHeight_[bar] + 0.5f);
-    for (uint16_t position = 0; position < LedConfig::ledsPerBar; ++position) {
-      panel.setBarPixel(bar, position,
-                        position < height ? colorForHeight(position) : CRGB::Black);
+    if (visualHeight_ >= LedConfig::ledsPerBar - 0.01f) {
+      ++diagnosticsSaturatedDisplayCount_;
     }
   }
+  static constexpr float shape[LedConfig::barCount] =
+      {-1.0f, 0.25f, 1.5f, 0.25f, -1.0f};
+  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+    if (!(barMask_ & (1U << bar))) continue;
+    const float height = constrain(visualHeight_ + shape[bar] * visualCurvature_,
+                                   0.0f,
+                                   static_cast<float>(LedConfig::ledsPerBar));
+    const uint16_t fullPixels = static_cast<uint16_t>(height);
+    const uint8_t fractional = static_cast<uint8_t>(
+        constrain((height - fullPixels) * 255.0f, 0.0f, 255.0f));
+    for (uint16_t position = 0; position < LedConfig::ledsPerBar; ++position) {
+      CRGB color = CRGB::Black;
+      if (position < fullPixels) {
+        color = paletteColor(position);
+      } else if (position == fullPixels && fractional != 0 &&
+                 fullPixels < LedConfig::ledsPerBar) {
+        color = paletteColor(position);
+        color.nscale8_video(fractional);
+      }
+      panel.setBarPixel(bar, position, color);
+    }
+  }
+}
+
+void AudioLevelMeterPattern::resetVisualMotion() {
+  derivative_ = 0.0f;
+  lastDerivativeInput_ = normalizedAudio_;
+  derivativeHasSample_ = false;
+  derivativeLastSampleUs_ = 0;
+  targetVisualCurvature_ = 0.0f;
+}
+
+void AudioLevelMeterPattern::updateAudioDerivative(float normalized,
+                                                   uint32_t sampleUs,
+                                                   bool valid) {
+  if (!valid) {
+    resetVisualMotion();
+    return;
+  }
+  if (derivativeHasSample_ && sampleUs - derivativeLastSampleUs_ >
+                                  200000UL) {
+    resetVisualMotion();
+  }
+  if (derivativeHasSample_) {
+    const float dt = constrain((sampleUs - derivativeLastSampleUs_) *
+                                   0.000001f,
+                               0.001f, 0.250f);
+    const float slope = (normalized - lastDerivativeInput_) / dt;
+    const float alpha = 1.0f - expf(-dt / derivativeTauSeconds);
+    derivative_ += alpha * (slope - derivative_);
+  }
+  lastDerivativeInput_ = normalized;
+  derivativeLastSampleUs_ = sampleUs;
+  derivativeHasSample_ = true;
+  const float magnitude = fabsf(derivative_);
+  if (magnitude <= derivativeDeadbandPerSecond) {
+    targetVisualCurvature_ = 0.0f;
+  } else {
+    const float fraction = constrain(
+        (magnitude - derivativeDeadbandPerSecond) /
+            (derivativeFullScalePerSecond - derivativeDeadbandPerSecond),
+        0.0f, 1.0f);
+    targetVisualCurvature_ = copysignf(curvatureLimitLeds * fraction,
+                                       derivative_);
+  }
+}
+
+float AudioLevelMeterPattern::applyCurvatureLimits(float commonHeight,
+                                                   float curvature) const {
+  const float floor = constrain(commonHeight, 0.0f,
+                                static_cast<float>(LedConfig::ledsPerBar));
+  const float headroom = LedConfig::ledsPerBar - floor;
+  static constexpr float shape[LedConfig::barCount] =
+      {-1.0f, 0.25f, 1.5f, 0.25f, -1.0f};
+  float scale = 1.0f;
+  for (float coefficient : shape) {
+    const float contribution = coefficient * curvature;
+    if (contribution < 0.0f && contribution < -floor) {
+      scale = min(scale, floor / -contribution);
+    } else if (contribution > 0.0f && contribution > headroom) {
+      scale = min(scale, headroom / contribution);
+    }
+  }
+  return curvature * constrain(scale, 0.0f, 1.0f);
 }
 
 void AudioLevelMeterPattern::startDiagnostics() {
@@ -201,6 +453,14 @@ void AudioLevelMeterPattern::startDiagnostics() {
   envelopeTraceRows_ = 0;
   envelopeTraceDroppedRows_ = 0;
   envelopeTraceHeaderPending_ = envelopeTraceEnabled_;
+  bandTraceHeaderPending_ = bandAnalysisEnabled_ && bandTraceEnabled_;
+  bandTraceRows_ = 0;
+  bandTraceDroppedRows_ = 0;
+  bandAnalysis_.reset();
+  bandNoiseSampleCount_ = 0;
+  bandNoiseLocked_ = false;
+  for (float& value : bandNoiseFloor_) value = 0.0f;
+  if (bandAnalysisEnabled_) acquisition_.setRawSampleTapEnabled(true);
   resetDiagnosticWindow(diagnosticsStartedMs_);
   writeDiagnosticHeader();
   if (envelopeTraceEnabled_) writeEnvelopeTraceHeader();
@@ -214,6 +474,15 @@ void AudioLevelMeterPattern::stopDiagnostics() {
     Serial.print(F(",dropped_rows,"));
     Serial.println(envelopeTraceDroppedRows_);
   }
+  if (bandTraceEnabled_) {
+    Serial.print(F("A0_EQ_TRACE_SUMMARY,rows,"));
+    Serial.print(bandTraceRows_);
+    Serial.print(F(",dropped_rows,"));
+    Serial.print(bandTraceDroppedRows_);
+    Serial.print(F(",sample_drops,"));
+    Serial.println(acquisition_.rawSampleTapDrops());
+  }
+  acquisition_.setRawSampleTapEnabled(false);
   diagnosticsEnabled_ = false;
   diagnosticsHeaderPending_ = false;
   diagnosticsHeaderOffset_ = 0;
@@ -234,6 +503,11 @@ void AudioLevelMeterPattern::resetDiagnostics() {
   resetEnvelopeCalibration();
   envelope_ = 0.0f;
   displayEnvelope_ = 0.0f;
+  bandAnalysis_.reset();
+  bandNoiseSampleCount_ = 0;
+  bandNoiseLocked_ = false;
+  for (float& value : bandNoiseFloor_) value = 0.0f;
+  if (bandAnalysisEnabled_) acquisition_.setRawSampleTapEnabled(true);
   if (diagnosticsEnabled_) writeDiagnosticHeader();
 }
 
@@ -264,6 +538,77 @@ void AudioLevelMeterPattern::setEnvelopeTraceEnabled(bool enabled) {
 
 bool AudioLevelMeterPattern::envelopeTraceEnabled() const {
   return envelopeTraceEnabled_;
+}
+
+void AudioLevelMeterPattern::setBandAnalysisEnabled(bool enabled) {
+  bandAnalysisEnabled_ = enabled;
+  bandTraceHeaderPending_ = enabled && bandTraceEnabled_ && diagnosticsEnabled_;
+  if (!enabled) {
+    acquisition_.setRawSampleTapEnabled(false);
+  } else if (diagnosticsEnabled_) {
+    bandAnalysis_.reset();
+    acquisition_.setRawSampleTapEnabled(true);
+  }
+  Serial.print(F("A0_EQ_ANALYSIS,"));
+  Serial.println(enabled ? F("ON") : F("OFF"));
+}
+
+bool AudioLevelMeterPattern::bandAnalysisEnabled() const {
+  return bandAnalysisEnabled_;
+}
+
+void AudioLevelMeterPattern::setBandTraceEnabled(bool enabled) {
+  bandTraceEnabled_ = enabled;
+  bandTraceHeaderPending_ = enabled && diagnosticsEnabled_ &&
+                            bandAnalysisEnabled_;
+  if (bandTraceHeaderPending_) writeBandTraceHeader();
+  Serial.print(F("A0_EQ_TRACE,"));
+  Serial.println(enabled ? F("ON") : F("OFF"));
+}
+
+bool AudioLevelMeterPattern::bandTraceEnabled() const {
+  return bandTraceEnabled_;
+}
+
+void AudioLevelMeterPattern::reportBandAnalysisStatus() const {
+  Serial.print(F("A0_EQ_STATUS,enabled,"));
+  Serial.print(bandAnalysisEnabled_ ? 1 : 0);
+  Serial.print(F(",trace,"));
+  Serial.print(bandTraceEnabled_ ? 1 : 0);
+  Serial.print(F(",tap,"));
+  Serial.print(acquisition_.rawSampleTapEnabled() ? 1 : 0);
+  Serial.print(F(",sample_drops,"));
+  Serial.print(acquisition_.rawSampleTapDrops());
+  Serial.print(F(",sequence_gaps,"));
+  Serial.print(bandAnalysis_.sequenceGaps());
+  Serial.print(F(",timestamp_gaps,"));
+  Serial.print(bandAnalysis_.timestampGaps());
+  Serial.print(F(",windows,"));
+  Serial.println(bandWindowCount_);
+}
+
+void AudioLevelMeterPattern::setAppliedAttenuation(uint8_t attenuation) {
+  updateVolumeCompensation(attenuation);
+}
+
+void AudioLevelMeterPattern::resetTrackNormalization() {
+  clearTrackNormalization();
+  resetVisualMotion();
+}
+
+void AudioLevelMeterPattern::initializePalette() {
+  if (paletteInitialized_) return;
+  paletteIndex_ = static_cast<uint8_t>(random(paletteCount));
+  paletteInitialized_ = true;
+}
+
+void AudioLevelMeterPattern::selectNewTrackPalette() {
+  initializePalette();
+  if (paletteCount > 1U) {
+    uint8_t next = paletteIndex_;
+    while (next == paletteIndex_) next = static_cast<uint8_t>(random(paletteCount));
+    paletteIndex_ = next;
+  }
 }
 
 bool AudioLevelMeterPattern::startAcquisition(uint8_t volumePin,
@@ -306,7 +651,8 @@ void AudioLevelMeterPattern::recordSample(uint16_t sample, uint32_t sampleUs) {
 
 void AudioLevelMeterPattern::recordAcquisitionWindow(
     const A0AudioAcquisition::Window& window, float rawRms,
-    float compensatedRms, float envelope) {
+    float compensatedRms, float envelope, float volumeEnvelope,
+    float normalized) {
   diagnosticsAcceptedSamples_ += window.sampleCount;
   diagnosticsMinAdc_ = min(diagnosticsMinAdc_, window.minAdc);
   diagnosticsMaxAdc_ = max(diagnosticsMaxAdc_, window.maxAdc);
@@ -330,8 +676,18 @@ void AudioLevelMeterPattern::recordAcquisitionWindow(
     diagnosticsEnvelopeMax_ = max(diagnosticsEnvelopeMax_, envelope);
   }
   diagnosticsEnvelopeSum_ += envelope;
+  diagnosticsVolumeEnvelopeSum_ += volumeEnvelope;
+  if (diagnosticsEnvelopeWindows_ == 0) {
+    diagnosticsNormalizedMin_ = normalized;
+    diagnosticsNormalizedMax_ = normalized;
+  } else {
+    diagnosticsNormalizedMin_ = min(diagnosticsNormalizedMin_, normalized);
+    diagnosticsNormalizedMax_ = max(diagnosticsNormalizedMax_, normalized);
+  }
+  diagnosticsNormalizedSum_ += normalized;
   ++diagnosticsEnvelopeWindows_;
   if (envelope <= 0.01f) ++diagnosticsEnvelopeZeroWindows_;
+  if (normalized <= 0.001f) ++diagnosticsNormalizedZeroWindows_;
   if (diagnosticsHasEnvelopeSequence_ && window.sequence >
       diagnosticsLastEnvelopeSequence_ + 1U) {
     diagnosticsMissingEnvelopeWindows_ +=
@@ -340,7 +696,8 @@ void AudioLevelMeterPattern::recordAcquisitionWindow(
   diagnosticsLastEnvelopeSequence_ = window.sequence;
   diagnosticsHasEnvelopeSequence_ = true;
   if (envelopeTraceEnabled_) {
-    writeEnvelopeTraceLine(window, rawRms, compensatedRms, envelope);
+    writeEnvelopeTraceLine(window, rawRms, compensatedRms, envelope,
+                           volumeEnvelope, normalized);
   }
 }
 
@@ -369,6 +726,174 @@ void AudioLevelMeterPattern::recordRuntimeState(uint32_t nowMs,
   diagnosticsLastOverlay_ = overlayActive;
 }
 
+void AudioLevelMeterPattern::resetBandDiagnosticState() {
+  bandAnalysis_.reset();
+  bandNoiseSampleCount_ = 0;
+  bandNoiseLocked_ = false;
+  bandWindowCount_ = 0;
+  bandValidWindows_ = 0;
+  bandRawGapCount_ = 0;
+  for (float& value : bandNoiseFloor_) value = 0.0f;
+  for (uint8_t band = 0; band < A0BandAnalysis::bandCount; ++band) {
+    for (uint8_t sample = 0; sample < bandNoiseCapacity; ++sample) {
+      bandNoiseSamples_[band][sample] = 0;
+    }
+    bandRawSum_[band] = 0;
+    bandCompensatedSum_[band] = 0;
+    bandValidCount_[band] = 0;
+  }
+}
+
+void AudioLevelMeterPattern::processBandSamples(bool playbackPlaying) {
+  A0AudioAcquisition::RawSample sample;
+  A0BandAnalysis::Window window;
+  uint16_t processed = 0;
+  while (processed < 160U && acquisition_.consumeRawSample(sample)) {
+    ++processed;
+    if (!bandAnalysis_.process(sample.value, sample.sequence,
+                               sample.timestampUs, window)) {
+      continue;
+    }
+    ++bandWindowCount_;
+    const bool calibrating = diagnosticsTestStage_ == 0 && !playbackPlaying &&
+                             !bandNoiseLocked_ &&
+                             sample.timestampUs - diagnosticsStartedUs_ >= 500000UL;
+    if (calibrating && bandNoiseSampleCount_ < bandNoiseCapacity) {
+      for (uint8_t band = 0; band < A0BandAnalysis::bandCount; ++band) {
+        bandNoiseSamples_[band][bandNoiseSampleCount_] =
+            static_cast<uint16_t>(min(655.0f, max(0.0f, window.rms[band] * 100.0f)) +
+                                  0.5f);
+      }
+      ++bandNoiseSampleCount_;
+      if (bandNoiseSampleCount_ == bandNoiseCapacity) {
+        for (uint8_t band = 0; band < A0BandAnalysis::bandCount; ++band) {
+          for (uint8_t i = 1; i < bandNoiseCapacity; ++i) {
+            const uint16_t value = bandNoiseSamples_[band][i];
+            uint8_t j = i;
+            while (j > 0 && bandNoiseSamples_[band][j - 1] > value) {
+              bandNoiseSamples_[band][j] = bandNoiseSamples_[band][j - 1];
+              --j;
+            }
+            bandNoiseSamples_[band][j] = value;
+          }
+          const uint8_t middle = bandNoiseCapacity / 2U;
+          bandNoiseFloor_[band] =
+              static_cast<float>(bandNoiseSamples_[band][middle - 1U] +
+                                 bandNoiseSamples_[band][middle]) * 0.5f * 0.01f;
+        }
+        bandNoiseLocked_ = true;
+      }
+    }
+
+    uint16_t noise[ A0BandAnalysis::bandCount ] = {};
+    uint16_t compensated[ A0BandAnalysis::bandCount ] = {};
+    int16_t snr[ A0BandAnalysis::bandCount ] = {};
+    uint8_t validMask = 0;
+    for (uint8_t band = 0; band < A0BandAnalysis::bandCount; ++band) {
+      noise[band] = static_cast<uint16_t>(min(655.0f, bandNoiseFloor_[band] * 100.0f) + 0.5f);
+      const float rawPower = window.rms[band] * window.rms[band];
+      const float noisePower = bandNoiseFloor_[band] * bandNoiseFloor_[band];
+      const float compensatedPower = max(0.0f, rawPower - noisePower);
+      const float compensatedRms = sqrtf(compensatedPower);
+      compensated[band] = static_cast<uint16_t>(min(655.0f, compensatedRms * 100.0f) + 0.5f);
+      if (bandNoiseLocked_ && noisePower > 0.0001f && compensatedPower > 0.0f) {
+        snr[band] = static_cast<int16_t>(constrain(
+            100.0f * 10.0f * log10f(compensatedPower / noisePower),
+            -327.68f, 327.67f));
+        validMask |= static_cast<uint8_t>(1U << band);
+      }
+      if (window.valid) {
+        bandRawSum_[band] += static_cast<uint32_t>(window.rms[band] * 100.0f + 0.5f);
+        bandCompensatedSum_[band] += compensated[band];
+        if (validMask & (1U << band)) ++bandValidCount_[band];
+      }
+    }
+    if (window.valid) ++bandValidWindows_;
+    bandRawGapCount_ = bandAnalysis_.sequenceGaps() + bandAnalysis_.timestampGaps();
+    if (bandTraceEnabled_) {
+      writeBandTraceLine(window, noise, compensated, snr, validMask);
+    }
+  }
+}
+
+void AudioLevelMeterPattern::writeBandTraceHeader() {
+  static const char header[] =
+      "A0_EQ_V1_TRACE_CSV,elapsed_ms,band_window_seq,test_stage,attenuation,"
+      "sample_count,raw_gap_count,broadband_rms_x100,raw_30_80_x100,"
+      "raw_80_160_x100,raw_160_320_x100,raw_320_640_x100,raw_640_1280_x100,"
+      "noise_30_80_x100,noise_80_160_x100,noise_160_320_x100,"
+      "noise_320_640_x100,noise_640_1280_x100,comp_30_80_x100,"
+      "comp_80_160_x100,comp_160_320_x100,comp_320_640_x100,"
+      "comp_640_1280_x100,snr_30_80_db_x100,snr_80_160_db_x100,"
+      "snr_160_320_db_x100,snr_320_640_db_x100,snr_640_1280_db_x100,valid_mask\n";
+  if (!bandTraceEnabled_ || !bandTraceHeaderPending_) return;
+  const size_t length = strlen(header);
+  if (Serial.availableForWrite() < length) return;
+  if (Serial.write(reinterpret_cast<const uint8_t*>(header), length) == length) {
+    bandTraceHeaderPending_ = false;
+  }
+}
+
+void AudioLevelMeterPattern::writeBandTraceLine(
+    const A0BandAnalysis::Window& window, const uint16_t* noise,
+    const uint16_t* compensated, const int16_t* snr, uint8_t validMask) {
+  char row[384];
+  const int written = snprintf(
+      row, sizeof(row),
+      "A0_EQ,%lu,%lu,%u,%u,%u,%lu,%lu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%u\n",
+      static_cast<unsigned long>(millis() - diagnosticsStartedMs_),
+      static_cast<unsigned long>(bandWindowCount_),
+      static_cast<unsigned int>(diagnosticsTestStage_),
+      static_cast<unsigned int>(diagnosticsVolumeAttenuation_),
+      static_cast<unsigned int>(window.sampleCount),
+      static_cast<unsigned long>(bandRawGapCount_),
+      static_cast<unsigned long>(window.broadbandRms * 100.0f + 0.5f),
+      static_cast<unsigned int>(window.rms[0] * 100.0f + 0.5f),
+      static_cast<unsigned int>(window.rms[1] * 100.0f + 0.5f),
+      static_cast<unsigned int>(window.rms[2] * 100.0f + 0.5f),
+      static_cast<unsigned int>(window.rms[3] * 100.0f + 0.5f),
+      static_cast<unsigned int>(window.rms[4] * 100.0f + 0.5f),
+      noise[0], noise[1], noise[2], noise[3], noise[4], compensated[0],
+      compensated[1], compensated[2], compensated[3], compensated[4], snr[0],
+      snr[1], snr[2], snr[3], snr[4], validMask);
+  if (written <= 0 || static_cast<size_t>(written) >= sizeof(row) ||
+      Serial.availableForWrite() < written ||
+      Serial.write(reinterpret_cast<const uint8_t*>(row), written) != written) {
+    ++bandTraceDroppedRows_;
+  } else {
+    ++bandTraceRows_;
+  }
+}
+
+void AudioLevelMeterPattern::reportBandSummary(uint32_t elapsedMs) {
+  if (bandWindowCount_ == 0) return;
+  Serial.print(F("A0_EQ_V1_SUMMARY,"));
+  Serial.print(elapsedMs);
+  Serial.print(F(","));
+  Serial.print(diagnosticsTestStage_);
+  Serial.print(F(","));
+  Serial.print(diagnosticsVolumeAttenuation_);
+  Serial.print(F(","));
+  Serial.print(bandWindowCount_);
+  Serial.print(F(","));
+  Serial.print(bandValidWindows_);
+  Serial.print(F(","));
+  Serial.print(bandRawGapCount_ + acquisition_.rawSampleTapDrops());
+  for (uint8_t band = 0; band < A0BandAnalysis::bandCount; ++band) {
+    Serial.print(F(","));
+    Serial.print(bandWindowCount_ == 0 ? 0 : bandRawSum_[band] / bandWindowCount_);
+  }
+  for (uint8_t band = 0; band < A0BandAnalysis::bandCount; ++band) {
+    Serial.print(F(","));
+    Serial.print(static_cast<uint32_t>(bandNoiseFloor_[band] * 100.0f + 0.5f));
+  }
+  for (uint8_t band = 0; band < A0BandAnalysis::bandCount; ++band) {
+    Serial.print(F(","));
+    Serial.print(bandWindowCount_ == 0 ? 0 : bandCompensatedSum_[band] / bandWindowCount_);
+  }
+  Serial.println();
+}
+
 void AudioLevelMeterPattern::resetDiagnosticWindow(uint32_t nowMs) {
   diagnosticsWindowStartedMs_ = nowMs;
   diagnosticsAcquisitionStartSamples_ = acquisition_.totalSamples();
@@ -395,14 +920,27 @@ void AudioLevelMeterPattern::resetDiagnosticWindow(uint32_t nowMs) {
   diagnosticsOverlayMs_ = 0;
   diagnosticsRuntimeInitialized_ = false;
   diagnosticsCompensatedSum_ = 0.0f;
+  diagnosticsVolumeEnvelopeSum_ = 0.0f;
+  diagnosticsNormalizedSum_ = 0.0f;
+  diagnosticsNormalizedMin_ = 0.0f;
+  diagnosticsNormalizedMax_ = 0.0f;
   diagnosticsEnvelopeSum_ = 0.0f;
   diagnosticsEnvelopeMin_ = 0.0f;
   diagnosticsEnvelopeMax_ = 0.0f;
   diagnosticsEnvelopeWindows_ = 0;
   diagnosticsEnvelopeZeroWindows_ = 0;
+  diagnosticsNormalizedZeroWindows_ = 0;
   diagnosticsMissingEnvelopeWindows_ = 0;
   diagnosticsLastEnvelopeSequence_ = 0;
   diagnosticsHasEnvelopeSequence_ = false;
+  bandWindowCount_ = 0;
+  bandValidWindows_ = 0;
+  bandRawGapCount_ = 0;
+  for (uint8_t band = 0; band < A0BandAnalysis::bandCount; ++band) {
+    bandRawSum_[band] = 0;
+    bandCompensatedSum_[band] = 0;
+    bandValidCount_[band] = 0;
+  }
 }
 
 bool AudioLevelMeterPattern::writeDiagnosticLine(const char* line) {
@@ -414,7 +952,9 @@ void AudioLevelMeterPattern::writeEnvelopeTraceHeader() {
   static const char header[] =
       "A0_ENV_CSV,elapsed_ms,window_seq,test_stage,volume_attenuation,"
       "sample_count,raw_adc_min,raw_adc_max,raw_adc_mean,raw_rms,"
-      "noise_floor_rms,compensated_rms,envelope,valid,calibration_state\n";
+      "noise_floor_rms_x100,compensated_rms_x100,envelope_x100,"
+      "volume_envelope_x100,track_reference,normalized_x1000,valid,"
+      "learning_state\n";
   if (!envelopeTraceEnabled_ || !envelopeTraceHeaderPending_) return;
   const size_t length = strlen(header);
   if (Serial.availableForWrite() < length) return;
@@ -425,26 +965,32 @@ void AudioLevelMeterPattern::writeEnvelopeTraceHeader() {
 
 void AudioLevelMeterPattern::writeEnvelopeTraceLine(
     const A0AudioAcquisition::Window& window, float rawRms,
-    float compensatedRms, float envelope) {
+    float compensatedRms, float envelope, float volumeEnvelope,
+    float normalized) {
   char row[256];
-  const char* calibration = noiseCalibrationLocked_ ? "locked" :
-      (noiseCalibrationCount_ == 0 ? "settling" : "calibrating");
+  const char* learning = normalizationHasReference_ ? "tracking" :
+      (normalizationLearning_ ? "learning" : "warmup");
   const int written = snprintf(
       row, sizeof(row),
-      "A0_ENV,%.0f,%lu,%u,%u,%lu,%u,%u,%.2f,%.2f,%.2f,%.2f,%.2f,1,%s\n",
-      static_cast<double>(window.lastSampleUs - diagnosticsStartedUs_) /
-          1000.0,
+      "A0_ENV,%lu,%lu,%u,%u,%lu,%u,%u,%lu,%lu,%lu,%lu,%lu,%lu,1,%s\n",
+      static_cast<unsigned long>((window.lastSampleUs - diagnosticsStartedUs_) /
+                                 1000UL),
       static_cast<unsigned long>(window.sequence),
       static_cast<unsigned int>(diagnosticsTestStage_),
       static_cast<unsigned int>(diagnosticsVolumeAttenuation_),
       static_cast<unsigned long>(window.sampleCount),
       static_cast<unsigned int>(window.minAdc),
       static_cast<unsigned int>(window.maxAdc),
-      static_cast<double>(window.sampleCount == 0 ? 0.0f :
-                          static_cast<float>(window.sumAdc) / window.sampleCount),
-      static_cast<double>(rawRms), static_cast<double>(noiseFloorRms_),
-      static_cast<double>(compensatedRms), static_cast<double>(envelope),
-      calibration);
+      static_cast<unsigned long>(window.sampleCount == 0 ? 0.0f :
+          static_cast<float>(window.sumAdc) / window.sampleCount + 0.5f),
+      static_cast<unsigned long>(rawRms * 100.0f + 0.5f),
+      static_cast<unsigned long>(noiseFloorRms_ * 100.0f + 0.5f),
+      static_cast<unsigned long>(compensatedRms * 100.0f + 0.5f),
+      static_cast<unsigned long>(envelope * 100.0f + 0.5f),
+      static_cast<unsigned long>(volumeEnvelope * 100.0f + 0.5f),
+      static_cast<unsigned long>(trackReference_ + 0.5f),
+      static_cast<unsigned long>(normalized * 1000.0f + 0.5f),
+      learning);
   if (written <= 0 || static_cast<size_t>(written) >= sizeof(row) ||
       Serial.availableForWrite() < written ||
       Serial.write(reinterpret_cast<const uint8_t*>(row), written) != written) {
@@ -466,13 +1012,23 @@ void AudioLevelMeterPattern::writeDiagnosticHeader() {
       "max_frame_update_us,dropped_summary_rows,test_stage,"
       "volume_attenuation,noise_floor_rms,compensated_rms_mean,"
       "envelope_min,envelope_max,envelope_mean,envelope_current,"
-      "envelope_zero_permille,valid_envelope_windows,missing_envelope_windows\n"
+      "envelope_zero_permille,valid_envelope_windows,missing_envelope_windows,"
+      "actual_attenuation,volume_compensation_x1000,volume_envelope_mean_x100,"
+      "track_reference,normalization_gain_x1000,normalized_min_x1000,"
+      "normalized_max_x1000,normalized_mean_x1000,normalized_current_x1000,"
+      "normalization_learning,normalized_zero_permille\n"
       "A0_ACQ_CSV,elapsed_ms,target_hz,native_bits,native_full_scale,"
       "total_samples,timer_ticks,"
       "dropped_timer_ticks,published_windows,incomplete_windows,"
       "dropped_windows,max_gap_us,volume_ready,voltage_ready,"
       "last_audio_native,last_volume_native,last_voltage_native,"
-      "scan_read_errors,display_updates,display_saturated_updates\n";
+      "scan_read_errors,display_updates,display_saturated_updates\n"
+      "A0_EQ_V1_SUMMARY_CSV,elapsed_ms,test_stage,attenuation,band_windows,"
+      "valid_windows,gaps,raw_30_80_x100,raw_80_160_x100,raw_160_320_x100,"
+      "raw_320_640_x100,raw_640_1280_x100,noise_30_80_x100,"
+      "noise_80_160_x100,noise_160_320_x100,noise_320_640_x100,"
+      "noise_640_1280_x100,comp_30_80_x100,comp_80_160_x100,"
+      "comp_160_320_x100,comp_320_640_x100,comp_640_1280_x100\n";
   if (!diagnosticsHeaderPending_) return;
   const size_t length = strlen(header);
   if (diagnosticsHeaderOffset_ >= length) {
@@ -541,12 +1097,23 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
   const float envelopeMean = diagnosticsEnvelopeWindows_ == 0
       ? 0.0f
       : diagnosticsEnvelopeSum_ / diagnosticsEnvelopeWindows_;
+  const float volumeEnvelopeMean = diagnosticsEnvelopeWindows_ == 0
+      ? 0.0f
+      : diagnosticsVolumeEnvelopeSum_ / diagnosticsEnvelopeWindows_;
+  const float normalizedMean = diagnosticsEnvelopeWindows_ == 0
+      ? 0.0f
+      : diagnosticsNormalizedSum_ / diagnosticsEnvelopeWindows_;
   const uint32_t envelopeZeroPermille = diagnosticsEnvelopeWindows_ == 0
       ? 0
       : static_cast<uint32_t>((static_cast<uint64_t>(
           diagnosticsEnvelopeZeroWindows_) * 1000ULL) /
           diagnosticsEnvelopeWindows_);
-  const float currentNormalized = constrain(displayEnvelope_ / peak_, 0.0f, 2.0f);
+  const uint32_t normalizedZeroPermille = diagnosticsEnvelopeWindows_ == 0
+      ? 0
+      : static_cast<uint32_t>((static_cast<uint64_t>(
+          diagnosticsNormalizedZeroWindows_) * 1000ULL) /
+          diagnosticsEnvelopeWindows_);
+  const float currentNormalized = constrain(displayEnvelope_, 0.0f, 1.0f);
   const float currentDisplay = constrain(currentNormalized, 0.0f, 1.0f);
   const uint32_t saturatedPermille = diagnosticsDisplayCount_ == 0
       ? 0
@@ -571,7 +1138,8 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
       row, sizeof(row),
       "A0_DIAG,%lu,%lu,%lu,%lu,%lu,%lu,%u,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,"
       "%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%u,%u,"
-      "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%lu,%lu,%lu\n",
+      "%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,"
+      "%lu,%lu,%lu,%lu\n",
       static_cast<unsigned long>(nowMs - diagnosticsStartedMs_),
       static_cast<unsigned long>(windowMs),
       static_cast<unsigned long>(sampleCount),
@@ -602,15 +1170,26 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
       static_cast<unsigned long>(diagnosticsDroppedRows_),
       static_cast<unsigned int>(diagnosticsTestStage_),
       static_cast<unsigned int>(diagnosticsVolumeAttenuation_),
-      static_cast<double>(noiseFloorRms_),
-      static_cast<double>(compensatedMean),
-      static_cast<double>(diagnosticsEnvelopeWindows_ == 0 ? 0.0f : diagnosticsEnvelopeMin_),
-      static_cast<double>(diagnosticsEnvelopeMax_),
-      static_cast<double>(envelopeMean),
-      static_cast<double>(envelope_),
+      static_cast<unsigned long>(noiseFloorRms_ * 100.0f + 0.5f),
+      static_cast<unsigned long>(compensatedMean * 100.0f + 0.5f),
+      static_cast<unsigned long>((diagnosticsEnvelopeWindows_ == 0 ? 0.0f : diagnosticsEnvelopeMin_) * 100.0f + 0.5f),
+      static_cast<unsigned long>(diagnosticsEnvelopeMax_ * 100.0f + 0.5f),
+      static_cast<unsigned long>(envelopeMean * 100.0f + 0.5f),
+      static_cast<unsigned long>(envelope_ * 100.0f + 0.5f),
       static_cast<unsigned long>(envelopeZeroPermille),
       static_cast<unsigned long>(diagnosticsEnvelopeWindows_),
-      static_cast<unsigned long>(diagnosticsMissingEnvelopeWindows_));
+      static_cast<unsigned long>(diagnosticsMissingEnvelopeWindows_),
+      static_cast<unsigned long>(appliedAttenuation_),
+      static_cast<unsigned long>(volumeCompensationFactor_ * 1000.0f + 0.5f),
+      static_cast<unsigned long>(volumeEnvelopeMean * 100.0f + 0.5f),
+      static_cast<unsigned long>(trackReference_ + 0.5f),
+      static_cast<unsigned long>((1000.0f / max(1.0f, trackReference_)) + 0.5f),
+      static_cast<unsigned long>((diagnosticsEnvelopeWindows_ == 0 ? 0.0f : diagnosticsNormalizedMin_) * 1000.0f + 0.5f),
+      static_cast<unsigned long>(diagnosticsNormalizedMax_ * 1000.0f + 0.5f),
+      static_cast<unsigned long>(normalizedMean * 1000.0f + 0.5f),
+      static_cast<unsigned long>(constrain(displayEnvelope_, 0.0f, 1.0f) * 1000.0f + 0.5f),
+      static_cast<unsigned long>(normalizationLearning_ ? 1U : 0U),
+      static_cast<unsigned long>(normalizedZeroPermille));
   if (written <= 0 || static_cast<size_t>(written) >= sizeof(row) ||
       !writeDiagnosticLine(row)) {
     ++diagnosticsDroppedRows_;
@@ -645,6 +1224,7 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
       !writeDiagnosticLine(row)) {
     ++diagnosticsDroppedRows_;
   }
+  if (bandAnalysisEnabled_) reportBandSummary(windowMs);
   resetDiagnosticWindow(nowMs);
 }
 
@@ -691,4 +1271,25 @@ CRGB AudioLevelMeterPattern::colorForHeight(uint16_t position) const {
   if (position < 42) return CRGB(255, 0, 0);
   if (position < 52) return CRGB(140, 0, 255);
   return CRGB(255, 0, 255);
+}
+
+CRGB AudioLevelMeterPattern::paletteColor(uint16_t position) const {
+  const uint16_t bounded = min<uint16_t>(LedConfig::ledsPerBar - 1U, position);
+  const uint32_t scaled = static_cast<uint32_t>(bounded) *
+                          (paletteStopCount - 1U) * 256U /
+                          (LedConfig::ledsPerBar - 1U);
+  const uint8_t stop = static_cast<uint8_t>(min<uint32_t>(
+      paletteStopCount - 2U, scaled / 256U));
+  const uint8_t fraction = static_cast<uint8_t>(scaled & 0xFFU);
+  const CRGB& first = paletteStops[paletteIndex_ % paletteCount][stop];
+  const CRGB& second = paletteStops[paletteIndex_ % paletteCount][stop + 1U];
+  return CRGB(static_cast<uint8_t>(first.r +
+                                   ((static_cast<int16_t>(second.r) - first.r) *
+                                    fraction) / 255),
+              static_cast<uint8_t>(first.g +
+                                   ((static_cast<int16_t>(second.g) - first.g) *
+                                    fraction) / 255),
+              static_cast<uint8_t>(first.b +
+                                   ((static_cast<int16_t>(second.b) - first.b) *
+                                    fraction) / 255));
 }
