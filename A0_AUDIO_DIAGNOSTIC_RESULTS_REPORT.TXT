@@ -1,0 +1,232 @@
+PULSE PANEL REVIVAL
+A0 AUDIO DIAGNOSTIC RESULTS REPORT
+=================================
+
+Capture source
+--------------
+The results in this report were copied from the pasted PlatformIO monitor
+session supplied by the user. The firmware uploaded successfully to COM7.
+
+Firmware image size: 142,920 bytes
+RAM usage:           20,292 / 32,768 bytes (61.9%)
+Flash usage:         142,920 / 262,144 bytes (54.5%)
+Baud rate:           115200
+Application:         App 1, Equalizer + Event
+
+The diagnostic run itself progressed through all four test stages and ended
+with A0_DIAG_TEST_COMPLETE followed by A0_DIAG_DISABLED. The two resets shown
+before the test are normal serial restart commands and are not part of the
+measurement data.
+
+Test stages
+-----------
+Stage 0: paused/silent baseline, attenuation field 255 (no volume override)
+Stage 1: playing track, VS1053 attenuation 60 (approximately -30 dB)
+Stage 2: playing track, VS1053 attenuation 36 (approximately -18 dB)
+Stage 3: playing track, VS1053 attenuation 12 (approximately -6 dB)
+Stage 4: complete
+
+The attenuation values are codec attenuation settings, not ADC readings. A
+lower attenuation value means a louder playback setting. The physical A1
+volume control was temporarily overridden during stages 1-3 and restored when
+the test ended.
+
+Summary of measured windows
+---------------------------
+Values below are averages of the CSV windows in each stage. ADC values are
+10-bit counts from 0 through 1023. Values ending in _x100 or _x1000 must be
+divided by 100 or 1000. Permille values must be divided by 1000.
+
+Stage  Rows  Samples/s  Mean ADC  ADC p-p  AC RMS  Mean abs/DC  DC estimate  Normalized  Display  Display saturated  Playing
+0       5       84.2      247.6     25.8     3.0        11.8       258.85       0.703      1.000          100.0%          0.0%
+1       7       56.0      247.6     25.0     3.0         3.9       251.93       0.535      1.000          100.0%         96.6%
+2       8       56.0      247.1     32.1     4.6         1.9       249.19       0.537      1.000          100.0%         96.8%
+3       8       56.0      247.4     40.5     7.1         4.0       248.34       0.657      1.000          100.0%         96.9%
+
+Interpretation
+--------------
+
+1. The circuit is producing a usable audio-dependent signal.
+
+The signal increases as playback gets louder:
+
+- Stage 1, -30 dB: approximately 25 ADC counts peak-to-peak and 3 counts RMS.
+- Stage 2, -18 dB: approximately 32 ADC counts peak-to-peak and 4.6 counts RMS.
+- Stage 3, -6 dB: approximately 41 ADC counts peak-to-peak and 7.1 counts RMS.
+
+That monotonic increase is a good sign. The A0 input is responding to the
+audio level rather than remaining fixed or being completely clipped.
+
+2. The DC bias is not near the expected 2.5 V midpoint.
+
+The measured mean ADC value is approximately 247. A 10-bit ADC using a 5 V
+reference would convert this to:
+
+    247 / 1023 * 5 V = approximately 1.21 V
+
+The tracked DC estimate settles toward the same region, approximately 248 ADC
+counts. A correctly wired 2.5 V bias should normally read near ADC 512 when no
+audio is present. This is the most important hardware issue shown by the test.
+
+The input is not at either ADC rail, so it is not simply saturated at 0 or
+1023. However, the bias divider or its connection to A0 should be checked.
+Measure the A0 voltage with a multimeter while the audio is idle. With the
+proposed 10 kOhm / 10 kOhm divider from 5 V, it should be close to 2.5 V.
+Also verify common ground, the coupling capacitor connections, and that the
+audio signal is not connected to one side of the divider in place of the
+biased signal node.
+
+3. The current firmware samples far too slowly to capture a 300 Hz waveform.
+
+During the paused baseline the measured rate was approximately 84 samples/s.
+During playback it was approximately 56 samples/s, with ordinary sample gaps
+around 17,600 microseconds. The largest observed gaps were approximately
+30,000-42,000 microseconds.
+
+The current pattern takes one A0 sample per visual update. The 300-LED output
+refresh and other work limit the effective sampling rate. At 56 samples/s,
+the Nyquist frequency is only about 28 Hz, so the firmware is not measuring
+the 300 Hz filtered waveform faithfully. It is effectively observing a slow,
+aliased representation of the signal.
+
+This does not prevent the existing visual from reacting in some way, but it
+means the present software and the proposed 300 Hz low-pass filter are not a
+good measurement pair. Either the audio input needs a much lower bandwidth,
+or A0 sampling needs to be decoupled from the LED frame update and performed
+at a substantially higher rate.
+
+4. There is no ADC rail clipping.
+
+Every window reported zero samples near the low rail and zero samples near the
+high rail. The measured ranges, roughly 217-276 ADC counts in the playback
+windows, are nowhere near 0 or 1023. The problem is low and incorrectly
+biased signal amplitude, not ADC saturation.
+
+5. The visual meter is software-saturated even though the ADC is not.
+
+Every reported window has:
+
+- display_level_x1000 = 1000
+- display_saturated_permille = 1000
+
+This means the display calculation is reaching its software maximum on every
+window. It does NOT mean the A0 input is electrically clipped. The current
+firmware applies adaptive normalization and then multiplies the normalized
+value by 28 for display. That gain is large enough to fill the display even
+when the measured AC RMS is only 2-9 ADC counts.
+
+The adaptive peak values show that the firmware is tracking the signal rather
+than using a fixed calibrated amplitude. This behaves like automatic display
+gain control, but it is not an audio AGC circuit and it does not correct the
+hardware DC bias.
+
+6. Playback control and volume stepping worked.
+
+The stage metadata confirms the automatic test operated as intended:
+
+- The baseline was predominantly paused: approximately 97% paused time.
+- Playing stages were approximately 97% playing time.
+- The measured AC level rose from stage 1 through stage 3.
+- No overlay time was recorded.
+- No summary rows were dropped.
+
+The small paused percentage in stage 1 is consistent with the transition from
+the quiet baseline into playback. Stages 2 and 3 were effectively continuous
+playback windows.
+
+7. Visual refresh timing has occasional long gaps.
+
+Most playback windows reported a maximum frame update near 11,350
+microseconds. One stage 1 window reported a maximum of 41,662 microseconds.
+The corresponding maximum sample gaps were also larger in that window. This
+is not enough evidence of a permanent failure, but it shows that occasional
+serial/audio/state-transition work can delay the visual loop.
+
+Raw diagnostic results
+----------------------
+The following is the labeled diagnostic data copied from the capture. The
+columns are:
+
+A0_DIAG, elapsed_ms, window_ms, accepted_samples, sample_rate_hz,
+mean_gap_us, max_gap_us, min_adc, max_adc, mean_adc, peak_to_peak_adc,
+rms_ac_counts, mean_abs_from_tracked_dc, near_low_count_0_8,
+near_high_count_1015_1023, dc_estimate_x100, envelope_x100,
+adaptive_peak_x100, normalized_level_x1000, display_level_x1000,
+display_saturated_permille, transient_detections, playing_permille,
+paused_permille, stopped_permille, overlay_permille, led_frames,
+max_frame_update_us, dropped_summary_rows, test_stage, volume_attenuation
+
+A0_DIAG_TEST_STAGE,0,silence,255
+A0_DIAG,1001,1001,83,82,11640,11786,238,271,248,33,4,17,0,0,26400,1833,2142,856,1000,1000,0,0,956,0,0,83,14059,0,0,255
+A0_DIAG,2002,1001,85,84,11774,23404,240,258,248,18,3,14,0,0,26096,1481,1829,810,1000,1000,0,0,976,0,0,85,11175,0,0,255
+A0_DIAG,3002,1000,85,85,11762,23409,227,252,247,25,3,12,0,0,25829,1883,2324,810,1000,1000,0,0,977,0,0,85,11175,0,0,255
+A0_DIAG,4002,1000,85,85,11766,23405,231,264,247,33,3,9,0,0,25628,955,1879,508,1000,1000,0,0,977,0,0,85,11175,0,0,255
+A0_DIAG,5002,1000,85,85,11760,23228,242,262,248,20,2,7,0,0,25470,809,1519,533,1000,1000,0,0,977,0,0,85,11175,0,0,255
+
+A0_DIAG_TEST_STAGE,1,low,60
+A0_DIAG,6011,1009,57,56,17868,42271,242,256,247,14,2,6,0,0,25380,772,1317,586,1000,1000,0,953,23,0,0,57,41662,0,1,60
+A0_DIAG,7018,1007,57,56,17632,35430,236,261,247,25,3,5,0,0,25302,1144,1196,956,1000,1000,0,968,0,0,0,57,11349,0,1,60
+A0_DIAG,8022,1004,57,56,17624,35604,230,251,247,21,3,5,0,0,25228,599,1371,437,1000,1000,0,969,0,0,0,57,11349,0,1,60
+A0_DIAG,9030,1008,57,56,17681,30719,239,256,247,17,2,6,0,0,25174,741,1189,623,1000,1000,0,969,0,0,0,57,11349,0,1,60
+A0_DIAG,10033,1003,57,56,17621,37320,240,272,248,32,4,3,0,0,25130,486,1170,416,1000,1000,0,969,0,0,0,57,11349,0,1,60
+A0_DIAG,11041,1008,57,56,17662,30813,233,271,248,38,4,3,0,0,25087,525,1254,419,1000,1000,0,968,0,0,0,57,11349,0,1,60
+A0_DIAG,12046,1005,57,56,17624,35410,239,267,248,28,3,2,0,0,25051,332,1087,305,1000,1000,0,969,0,0,0,57,11349,0,1,60
+
+A0_DIAG_TEST_STAGE,2,medium,36
+A0_DIAG,13052,1006,57,56,17707,30801,244,276,248,32,4,2,0,0,25020,462,1364,339,1000,1000,0,969,0,0,0,57,14053,0,2,36
+A0_DIAG,14058,1006,57,56,17628,37387,232,261,247,29,5,3,0,0,24984,930,1183,786,1000,1000,0,966,0,0,0,57,11349,0,2,36
+A0_DIAG,15064,1006,57,56,17620,35413,225,256,247,31,5,1,0,0,24953,1011,1443,700,1000,1000,0,967,0,0,0,57,11349,0,2,36
+A0_DIAG,16073,1009,57,56,17687,30892,240,254,247,14,3,1,0,0,24924,416,1252,332,1000,1000,0,969,0,0,0,57,11348,0,2,36
+A0_DIAG,17077,1004,57,56,17623,35403,218,256,246,38,5,2,0,0,24894,1310,1727,758,1000,1000,0,970,0,0,0,57,11349,0,2,36
+A0_DIAG,18082,1005,57,56,17663,30898,232,269,247,37,5,2,0,0,24873,650,1497,434,1000,1000,0,969,0,0,0,57,11348,0,2,36
+A0_DIAG,19092,1010,57,56,17680,30807,234,255,247,21,3,1,0,0,24851,760,1298,585,1000,1000,1,967,0,0,0,57,11380,0,2,36
+A0_DIAG,20097,1005,57,56,17634,35409,217,272,248,55,7,3,0,0,24855,727,1991,365,1000,1000,0,969,0,0,0,57,11369,0,2,36
+
+A0_DIAG_TEST_STAGE,3,high,12
+A0_DIAG,21105,1008,57,56,17689,30821,233,273,248,40,5,2,0,0,24858,1228,1726,711,1000,1000,0,969,0,0,0,57,13905,0,3,12
+A0_DIAG,22111,1006,57,56,17674,39639,228,270,248,42,7,4,0,0,24857,909,1609,565,1000,1000,0,969,0,0,0,57,11369,0,3,12
+A0_DIAG,23118,1007,57,56,17631,35406,228,271,249,43,7,5,0,0,24855,917,1435,639,1000,1000,0,968,0,0,0,57,11370,0,3,12
+A0_DIAG,24123,1005,57,56,17642,35399,217,268,247,51,9,5,0,0,24845,749,2102,356,1000,1000,0,970,0,0,0,57,11370,0,3,12
+A0_DIAG,25126,1003,57,56,17585,35398,223,271,246,48,9,5,0,0,24827,1551,1822,851,1000,1000,0,969,0,0,0,57,11369,0,3,12
+A0_DIAG,26133,1007,57,56,17710,30893,226,265,247,39,6,3,0,0,24818,581,1580,368,1000,1000,0,970,0,0,0,57,11370,0,3,12
+A0_DIAG,27141,1008,57,56,17647,35557,228,262,246,34,8,5,0,0,24796,1113,1370,812,1000,1000,0,967,0,0,0,57,11370,0,3,12
+A0_DIAG,28149,1008,57,56,17688,30898,233,260,249,27,6,3,0,0,24817,1134,1188,955,1000,1000,0,969,0,0,0,57,11369,0,3,12
+
+A0_DIAG_TEST_STAGE,4,complete,255
+A0_DIAG_TEST_COMPLETE
+A0_DIAG_DISABLED
+
+Recommended next steps
+----------------------
+
+1. Verify the idle A0 voltage with a multimeter. Confirm that the biased
+   signal node is near 2.5 V / ADC 512 before changing firmware gain.
+
+2. Do not treat the current 56 samples/s as a valid sample rate for a 300 Hz
+   waveform. Either increase sampling independently of LED refresh or lower
+   the analog bandwidth substantially.
+
+3. After the bias is corrected, repeat the diagnostic capture. The next run
+   should show a mean ADC near 512 and a DC estimate near 51200.
+
+4. Once the hardware bias and sampling plan are correct, reduce the display
+   multiplier or otherwise widen the adaptive display range. The present
+   capture proves that the visual output saturates even at low measured audio
+   amplitude.
+
+5. The pasted capture was taken before the final CSV formatter correction.
+   It contained one extra unlabeled trailing number after
+   volume_attenuation. That value was excluded above. The formatter has since
+   been corrected, and full_system rebuilt successfully at 142,912 bytes.
+
+Conclusion
+----------
+The audio path is alive and responds predictably to the three playback
+levels, and the diagnostic sequence itself completed correctly. The two major
+issues are electrical/software-interface mismatch rather than a dead audio
+input: A0 is biased around 1.21 V instead of 2.5 V, and the firmware samples
+too slowly for a 300 Hz waveform. In addition, the current adaptive display
+gain makes the visual meter appear fully saturated at all tested volumes.
+
+The hardware bias and sampling strategy should be corrected before using the
+current amplitude readings to tune the equalizer visualization.

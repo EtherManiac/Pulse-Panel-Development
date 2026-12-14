@@ -1,0 +1,287 @@
+PULSE PANEL REVIVAL - PROJECT HANDOFF
+=====================================
+
+Purpose
+-------
+This is an Arduino Uno R4 WiFi / Renesas RA4M1 project driving a 5-bar by
+60-LED WS2812B panel, an Adafruit Music Maker VS1053 shield, five physical
+buttons, five button indicator LEDs, an A0 audio-feedback input, an A1 volume
+potentiometer, and an A2 supply-voltage monitor.
+
+Repository
+----------
+Working directory:
+  C:\Users\birds\Documents\PlatformIO\Projects\Pulse Panel Revival
+
+PlatformIO environments:
+  full_system       Main five-app firmware; default environment
+  pattern_preview   Standalone visual-pattern development app
+  guitar_hero       Standalone older App 4 build
+  guitar_hero_hold  Standalone hold-oriented Guitar Hero build
+  audio_only_test   VS1053/audio test
+  lamp_test         Button LED / lamp test
+  input_test        Button input test
+
+Important: the working tree is intentionally dirty. Existing user changes,
+reports, generated assets, and untracked files belong to the project. Do not
+use git reset --hard, git checkout --, or broad cleanup commands.
+
+CURRENT APP CYCLE IN full_system
+--------------------------------
+App 1 - Equalizer + Event
+  Audio-level LED visualization, shuffled user music, and overlay events.
+  Starts with playback paused. Mode advances to App 2.
+
+App 2 - Playlist + Event
+  Randomized visual playlist plus shuffled user music and overlay events.
+  Mode advances to App 3.
+
+App 3 - Event Only
+  Tetris-style idle/home display. Event starts the Fireworks Show using 9005.
+  Additional Event presses can spawn more fireworks while the show is active.
+  The archived 20-event catalogue remains in event_pattern.* but is not the
+  active Event Only pool.
+  Mode advances to App 4.
+
+App 4 - Guitar Hero
+  Terminal normal app. Uses all five buttons for gameplay and includes the
+  song menu, startup sequence, note charts, scoring, health, star power,
+  failure/victory/rating screens, and development mode.
+  Mode is active on the song menu. During gameplay, the original five buttons
+  must remain gameplay inputs.
+  Holding Mode + Event for 2 seconds exits to App 5 only when entering from
+  App 4 through AppManager's held-exit logic.
+
+App 5 - Simon Says
+  Twenty-level memory game using the supplied Simon data/audio package.
+  In attract/idle mode, any non-Mode game-button press starts the game; Mode
+  retains its app-cycle function. Holding Mode + Event returns to App 1.
+
+AppManager owns the app definitions and transitions. Transition cues have a
+5-second timeout so a missing or stuck cue cannot trap the manager forever.
+
+HARDWARE PINOUT
+---------------
+LED data: D9
+VS1053 / SD: D3 DREQ, D4 CCS/SD CS, D6 DCS, D7 MCS, SPI D11/D12/D13
+Buttons: Event D2, Previous A3, Pause/Play A4, Next A5
+Mode: VS1053 GPIO4, 3.3 V only
+Button LEDs: Event D5, Previous D0, Pause/Play D8, Next D1, Mode D10
+Analog: A0 audio feedback, A1 volume slider, A2 supply monitor
+
+Arduino button inputs use INPUT_PULLUP and are active LOW. The Mode input is
+read through the VS1053 GPIO interface and is active HIGH. Button LEDs are
+active HIGH. D0/D1 are used as GPIO, so the external hardware UART is not
+available while those LEDs are connected; USB serial monitoring remains the
+normal development interface.
+
+LED LAYOUT
+----------
+LedConfig::barCount = 5
+LedConfig::ledsPerBar = 60
+Logical position 0 is the bottom of each bar. Reversed physical bars are
+configured in include/config/led_config.h as {false,true,false,true,false}.
+The panel is approximately 17 inches wide by 38 inches tall.
+
+AUDIO FILE POLICY
+-----------------
+User audio: 0000.mp3 through 1000.mp3. The current shuffle starts at 0001 and
+expects 25 populated tracks.
+System audio: 9000.mp3 through 9999.mp3.
+
+Important assignments:
+  9000  Guitar Hero startup lights
+  9001  App 1 cue, reserved/currently unused
+  9002  App 2 entry cue
+  9003  App 3 entry cue
+  9004  App 4 entry cue
+  9005  Event Only fireworks
+  9006  Simon entry audio metadata allocation
+  9007  Hidden Guitar Hero calibration metronome
+  9999  Hardware audio test
+
+Guitar Hero allocations include 8500-8503 result cues, 8600-8601 previews,
+8700 Take Me Out, and 8701 Free Bird. Simon's supplied package uses 8000-8999
+for level beats, feedback, and note samples; see Simon_Says_Final_Package.
+
+MAIN SOURCE STRUCTURE
+---------------------
+  src/system/app_manager.*       Five-app ownership and transitions
+  src/system/full_system.*       Hardware setup and main update loop
+  src/apps/runtime_apps.*        Apps 1-4 implementations
+  src/apps/simon_says/*          App 5
+  src/patterns/*                 Reusable visuals, events, Guitar Hero
+  src/playlists/*                Playlist and audio-meter visual sequencing
+  src/audio/*                    VS1053 playback and App 1 acquisition
+  src/controls/*                 Debounced button abstraction
+  src/led/*                      Panel geometry and composition
+  src/button_leds/*              Physical button LEDs
+  include/config/*               Pin, LED, and audio constants
+
+EVENT ARCHITECTURE
+------------------
+Standalone Event Mode and overlay events are deliberately separate.
+
+Archived standalone event catalogue:
+  src/patterns/event_pattern.*
+  20 legacy events remain available for later restoration but are not currently
+  selected by Event Only.
+
+Overlay catalogue:
+  src/patterns/overlay_event_pattern.*
+  15 high-contrast effects reserved for Apps 1 and 2. They temporarily claim
+  selected LEDs and have priority over the equalizer/playlist frame for the
+  event duration. They do not use audio layering or a second audio stream.
+  OverlayEventPatternSelector uses weighted history, recent-event exclusion,
+  and a short retrigger dead time. Each owning app has its own selector state.
+
+Event Only currently uses:
+  src/patterns/fireworks_event.*
+  Audio 9005. The main show and additional corner/top/bottom fireworks are
+  synchronized to the same event-mode audio behavior.
+
+PLAYLIST ARCHITECTURE
+---------------------
+App 2 uses NewMusicPattern from:
+  src/apps/pattern_preview/new_music_patterns.*
+
+The current catalogue contains 20 developed visual patterns, including the
+spatial and music-pattern work. App 2 also includes the legacy bar-mix visual
+as an additional playlist candidate. Pattern selection uses weighted history:
+recently selected patterns become less likely, while skipped patterns regain
+weight. Pattern-specific colors/speeds may be rerolled when a pattern is
+selected again. Fire keeps its established flame palette rather than applying
+unrelated palette randomization.
+
+pattern_preview is a separate development app. Its Next button selects among
+the catalogue and prints the current visual name over serial. It still uses a
+legacy analogRead(A0) path; the new App 1 acquisition engine is not integrated
+into pattern_preview.
+
+GUITAR HERO STATUS
+------------------
+Primary implementation:
+  src/apps/runtime_apps.cpp/.h, GuitarHeroApp
+  src/patterns/guitar_hero_stage1.*
+  src/patterns/*_chart.h
+
+Current songs include Take Me Out and Free Bird. The menu uses a two-song
+layout, with Free Bird on the next bar as requested. Gameplay uses five lanes,
+three-LED targets, startup timing preserved from the legacy animation, wider
+hit timing than the original, and a release tolerance approximately twice the
+hit window.
+
+Calibration code remains in the source for future work but normal calibration
+entry is disabled. Guitar Hero development mode can be controlled through the
+serial monitor:
+  gh dev on
+  gh dev off
+  gh dev status
+
+SIMON SAYS STATUS
+-----------------
+Source:
+  src/apps/simon_says/simon_says_app.*
+Data/audio package:
+  Simon_Says_Final_Package/Codex/
+  Simon_Says_Final_Package/SD_Card/
+
+The game has 20 levels, five lives, level-tier visual markers, persistent life
+positions, level indicators shown between levels, and no HUD while waiting for
+player input. A lost life uses the configured 8003 sound and removes the
+corresponding life segment permanently for the current run.
+
+Development cheat sequences are processed silently in the background so they
+do not consume gameplay input:
+  Level 11: Previous, Previous, Mode, Pause/Play
+  Level 20: Previous, Event, Event, Next
+Both use a short sequence window and reset the game to a known state.
+
+APP 1 A0 ACQUISITION - LATEST STATUS
+-------------------------------------
+Files:
+  include/audio/a0_audio_acquisition.h
+  src/audio/a0_audio_acquisition.cpp
+  src/patterns/audio_level_meter_pattern.*
+
+The App 1-only acquisition engine uses a GPT timer target of 4 kHz, a
+three-channel A0/A1/A2 scan, 20 ms fixed-size streaming windows, and native
+12-bit/right-aligned ADC statistics. The ADC callback reads converted channel
+registers; it does not call analogRead() from the timer interrupt.
+
+The valid-window RMS removes the measured per-window mean. A bounded noise
+power estimate is learned only while playback is stopped/paused, then frozen
+during playback. The display no longer uses the previous 28x gain multiplier.
+
+Commands:
+  t                 Start the complete A0 diagnostic test immediately
+  a0 diag on        Enable diagnostics/test
+  a0 diag off       Disable diagnostics
+  a0 diag reset     Reset diagnostic counters
+  a0 diag status    Print acquisition status
+  x or off          Stop the current app/runtime
+  r                 Reset the board
+
+Diagnostics include A0_DIAG_CSV and A0_ACQ_CSV rows with native ADC range,
+RMS, mean/min/max/peak-to-peak, sample rate, gaps, timer drops, incomplete or
+dropped windows, ADC errors, latest native A0/A1/A2 values, display updates,
+and display saturation.
+
+Known lifecycle limitation: the Arduino framework has separate static ADC
+controllers used by analogRead(). If another app leaves its controller open,
+App 1's private ADC controller may fail to open after a transition. The code
+reports the failure and falls back safely to the legacy analogRead path. A
+future shared ADC service would remove this framework ownership limitation.
+
+LATEST BUILD RESULT
+-------------------
+Build command:
+  platformio run -e full_system -e pattern_preview
+
+Most recent successful build after the one-letter `t` command:
+  full_system:      RAM 20,620 / 32,768 (62.9%), Flash 148,832 / 262,144 (56.8%)
+  pattern_preview:  RAM  8,724 / 32,768 (26.6%), Flash  77,996 / 262,144 (29.8%)
+
+These are compile/link measurements. No firmware upload or fresh physical-board
+serial capture was performed in the latest acquisition correction pass.
+
+DOCUMENTS TO READ FIRST
+-----------------------
+  !README.TXT
+  GPIO_PINOUT.txt
+  TODO.TXT
+  EQUALIZER_APP_REPORT.TXT
+  A0_AUDIO_FEEDBACK_INVESTIGATION_REPORT.TXT
+  A0_AUDIO_STAGE2A_IMPLEMENTATION_REPORT.TXT
+  A0_AUDIO_STAGE2A_CORRECTION_REPORT.TXT
+  GUITAR_HERO_APP_DESCRIPTION.TXT
+  APP4_TIMING_DRIFT_INVESTIGATION_REPORT.TXT
+  PATTERN_PREVIEW_GUIDE.TXT
+  Simon_Says_Final_Package/Codex/README.txt
+  Simon_Says_Final_Package/Codex/Pulse_Panel_Revival_App5_Codex_Prompt.txt
+
+IMMEDIATE NEXT STEPS
+--------------------
+1. Review `git status` and preserve all existing dirty changes.
+2. Build both `full_system` and `pattern_preview` before modifying behavior.
+3. Upload full_system only when hardware testing is explicitly intended.
+4. Capture a fresh App 1 serial run using `t`, including quiet, low, medium,
+   and high audio stages. Verify native range, near-4 kHz delivery, gap/error
+   counters, A1/A2 readiness, and that display saturation is not pinned.
+5. If App 1 acquisition fails after mode transitions, investigate ADC ownership
+   and timer/vector lifecycle before changing visuals or shared AudioState.
+6. For visual work, use the separate pattern_preview app first whenever
+   possible, then port only the accepted pattern changes into App 2.
+7. Keep future event additions in the correct pool: standalone Event Only
+   versus overlay events for Apps 1 and 2.
+8. Avoid dynamic allocation, large frame buffers, blocking delays, and changes
+   to Guitar Hero's five-button gameplay without an explicit request.
+
+SAFE BUILD COMMANDS
+-------------------
+  C:\Users\birds\.platformio\penv\Scripts\platformio.exe run -e full_system
+  C:\Users\birds\.platformio\penv\Scripts\platformio.exe run -e pattern_preview
+
+The project uses 115200 baud serial monitoring. Do not assume a serial monitor
+capture is saved automatically; PlatformIO's log2file monitor filter or an
+explicit terminal capture should be used when collecting diagnostics.

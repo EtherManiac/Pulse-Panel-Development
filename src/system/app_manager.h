@@ -2,6 +2,7 @@
 
 #include "apps/runtime_apps.h"
 #include "runtime/app_context.h"
+#include "runtime/serial_stop_monitor.h"
 
 struct AppDefinition {
   const char* name;
@@ -20,6 +21,11 @@ class AppManager {
   void update(uint32_t nowMs);
   void stop();
   void setGuitarHeroDevelopmentMode(bool enabled);
+  void handleA0DiagnosticsCommand(A0DiagnosticsCommand command);
+  bool diagnosticVolumeOverrideActive() const;
+  bool app1AudioAcquisitionActive() const;
+  bool app1VolumeSliderReading(uint16_t& reading) const;
+  bool app1VoltageMonitorReading(uint16_t& reading) const;
 
  private:
   static constexpr uint8_t appCount = 5;

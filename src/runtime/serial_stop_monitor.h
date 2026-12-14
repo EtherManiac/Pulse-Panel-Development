@@ -1,6 +1,13 @@
 #pragma once
 #include <Arduino.h>
 
+enum class A0DiagnosticsCommand : uint8_t {
+  Enable,
+  Disable,
+  Reset,
+  Status,
+};
+
 // Cooperative software stop shared by every app. A stop leaves the firmware
 // loaded but prevents further app updates. The restart command resets the MCU.
 class SerialStopMonitor {
@@ -14,6 +21,7 @@ class SerialStopMonitor {
   // requested setting. The setting persists until explicitly changed or the
   // board is reset.
   bool takeGuitarHeroDevelopmentModeChange(bool& enabled);
+  bool takeA0DiagnosticsCommand(A0DiagnosticsCommand& command);
 
  private:
   void processCommand();
@@ -24,6 +32,8 @@ class SerialStopMonitor {
   uint8_t offMatchLength_ = 0;
   bool guitarHeroDevelopmentMode_ = false;
   bool guitarHeroDevelopmentModeChanged_ = false;
+  A0DiagnosticsCommand a0DiagnosticsCommand_ = A0DiagnosticsCommand::Status;
+  bool a0DiagnosticsCommandPending_ = false;
   char commandBuffer_[32] = {};
   uint8_t commandLength_ = 0;
 };

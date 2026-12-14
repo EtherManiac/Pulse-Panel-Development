@@ -1,0 +1,148 @@
+PULSE PANEL REVIVAL - A0 AUDIO FEEDBACK INVESTIGATION
+======================================================
+
+STATUS
+------
+Investigation only. No firmware was modified for this report.
+
+The proposed circuit is broadly compatible with the current firmware:
+
+  - A0 is configured as the audio feedback input.
+  - The firmware expects an AC waveform biased near half the ADC range,
+    approximately 2.5 V.
+  - The 10 uF coupling capacitor and 10 kOhm / 10 kOhm divider provide that
+    bias.
+  - The firmware removes the bias in software using a tracking DC estimate.
+
+Relevant source files:
+  include/config/pin_config.h
+  src/patterns/audio_level_meter_pattern.cpp
+
+ADC RESOLUTION
+--------------
+The project does not call analogReadResolution().
+
+For the installed Arduino Uno R4 framework:
+
+  - The ADC hardware operates internally at 14-bit resolution.
+  - Arduino's default requested resolution is 10-bit.
+  - analogRead(A0) therefore returns approximately 0-1023.
+  - At a nominal 5 V reference, one count is approximately 4.9 mV.
+  - A 2.5 V bias appears near ADC value 512.
+
+The firmware does not explicitly select a different ADC reference. The normal
+board supply/reference is therefore assumed.
+
+SAMPLING FREQUENCY
+------------------
+The full-system audio meter attempts to sample no more often than once every
+200 microseconds, which would theoretically allow 5 kHz:
+
+  if (nowUs - lastSampleUs_ < 200UL) return false;
+
+However, this is not timer-driven. Sampling occurs only when the application
+update loop runs. The loop also refreshes 300 WS2812 LEDs. Transmitting that
+frame takes approximately 7.2 ms minimum, before other processing.
+
+Therefore, practical full-system sampling is likely around 100-130 samples per
+second, not 5 kHz. The exact rate has not been measured on hardware.
+
+This is adequate for a slow envelope display, but it is not reliably fast
+enough to reconstruct a 300 Hz waveform according to Nyquist. Higher-frequency
+content may alias or be missed.
+
+The separate pattern_preview application samples A0 once per loop and does not
+use the 200 microsecond gate.
+
+SIGNAL PROCESSING
+-----------------
+The full-system AudioLevelMeterPattern performs these operations:
+
+1. Read the raw ADC value.
+2. Track the DC bias slowly:
+
+     dcEstimate += 0.0025 * (sample - dcEstimate)
+
+3. Subtract the estimated bias and take the absolute value.
+4. Apply a three-count noise deadband.
+5. Smooth the envelope using asymmetric attack/release coefficients:
+
+     Attack coefficient: 0.50
+     Decay coefficient:  0.06
+
+6. Track an adaptive peak reference that decays over time.
+7. Normalize the envelope against that adaptive peak.
+
+It does not calculate:
+
+  - RMS
+  - Peak-to-peak voltage
+  - A true peak detector
+  - Frequency bands or FFT data
+
+It does implement software smoothing and basic noise rejection. The decaying
+peak reference behaves somewhat like automatic gain normalization, but there
+is no actual gain control.
+
+HARDWARE FILTER COMPATIBILITY
+-----------------------------
+With the 4.7 kOhm series resistor and the 10 kOhm bias divider, the capacitor
+sees approximately:
+
+  4.7 kOhm || 5 kOhm = approximately 2.4 kOhm
+
+With 220 nF:
+
+  fc = 1 / (2*pi*2.4 kOhm*220 nF) = approximately 300 Hz
+
+The stated cutoff is therefore reasonable, assuming the capacitor is connected
+at the biased A0 node.
+
+The circuit should produce a safe 0-5 V signal if the headphone output level is
+moderate. Verify the actual A0 minimum and maximum with an oscilloscope or
+multimeter while playing the loudest expected audio. The firmware has no
+explicit software clipping protection.
+
+If using a polarized 10 uF capacitor, its positive side should face the 2.5 V
+biased A0 node.
+
+Do not use either speaker terminal as the signal source. The Music Maker
+speaker output is bridge-tied. The headphone jack is the appropriate source
+for this circuit, using its signal ground correctly.
+
+EXISTING VISUAL CONSUMERS
+-------------------------
+A0 is currently used directly by:
+
+  - App 1 Equalizer mode, through AudioLevelMeterPattern.
+
+The meter drives the five vertical LED bars with color bands.
+
+The separate pattern_preview program also reads A0 to populate AudioState.level.
+
+In the current full system, AudioState.level is not centrally updated from A0.
+Therefore Playlist patterns that read context.audio.level may not receive live
+A0 audio data. App 3, Guitar Hero, and Simon Says do not currently use A0 audio
+feedback for their visuals.
+
+RECOMMENDATION
+--------------
+The hardware values do not require changing for the current App 1 envelope
+meter. The main concern is sampling rate, not the 2.5 V bias.
+
+For a smooth low-frequency beat meter, the circuit should be usable. For
+reliable response to broader music content, a future software revision should
+consider:
+
+  - Decoupling A0 sampling from the LED refresh loop.
+  - Sampling through a timer or a short high-rate sampling routine.
+  - Updating the shared AudioState.level centrally if Playlist patterns should
+    react to audio.
+
+If a wider analog audio band is desired, approximate alternatives are:
+
+  - 47 nF: approximately 1.4 kHz cutoff
+  - 22 nF: approximately 3 kHz cutoff
+
+Increasing the cutoff alone will not solve aliasing while software sampling
+remains around 100-130 samples per second.

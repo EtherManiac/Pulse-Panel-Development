@@ -13,24 +13,40 @@ void FullSystem::begin() {
   Serial.begin(115200);
   panel_.begin();
   buttonLeds_.begin();
-  randomSeed(analogRead(Pins::audioAnalysisInput) ^ micros());
+  // Do not claim the framework ADC before App 1 installs its independent
+  // timer-paced scan controller. A startup entropy sample is not worth
+  // creating an ADC ownership conflict; micros() is sufficient for the
+  // existing visual randomization.
+  randomSeed(micros());
 
   const bool audioReady = audio_.begin();
   Serial.println(audioReady ? F("Audio hardware ready")
                             : F("Audio hardware unavailable"));
-  updateVolumeFromSlider();
   appManager_.begin();
+  updateVolumeFromSlider();
 }
 
 void FullSystem::update() {
   updateVolumeFromSlider();
   appManager_.update(millis());
+  if (!appManager_.diagnosticVolumeOverrideActive()) {
+    // The diagnostic test temporarily writes codec attenuation after the
+    // normal slider update. Reapply the physical slider once that override
+    // ends, even if the knob itself never moved.
+    updateVolumeFromSlider();
+  }
 }
 
 void FullSystem::updateVolumeFromSlider() {
-  const uint16_t reading =
-      constrain(analogRead(Pins::volumeSlider), 0,
-                AudioConfig::volumeSliderAdcMax);
+  uint16_t reading = 0;
+  if (appManager_.app1AudioAcquisitionActive()) {
+    // App 1 owns ADC0 while its acquisition engine is active. Do not call
+    // analogRead() here; wait for the first scan-complete result instead.
+    if (!appManager_.app1VolumeSliderReading(reading)) return;
+  } else {
+    reading = static_cast<uint16_t>(analogRead(Pins::volumeSlider));
+  }
+  reading = constrain(reading, 0, AudioConfig::volumeSliderAdcMax);
   const uint8_t attenuation = static_cast<uint8_t>(map(
       reading, 0, AudioConfig::volumeSliderAdcMax,
       AudioConfig::volumeSliderMinAttenuation,
@@ -46,4 +62,8 @@ void FullSystem::stop() { appManager_.stop(); }
 
 void FullSystem::setGuitarHeroDevelopmentMode(bool enabled) {
   appManager_.setGuitarHeroDevelopmentMode(enabled);
+}
+
+void FullSystem::handleA0DiagnosticsCommand(A0DiagnosticsCommand command) {
+  appManager_.handleA0DiagnosticsCommand(command);
 }

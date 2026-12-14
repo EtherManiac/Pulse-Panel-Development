@@ -1,0 +1,487 @@
+PULSE PANEL REVIVAL - EQUALIZER APP REPORT
+===========================================
+
+REPORT SCOPE
+------------
+This report describes the current App 1 implementation, named
+"Equalizer + Event". It covers startup, audio playback, A0 sampling, signal
+processing, LED geometry, color selection, animation, controls, event
+overlays, and resource considerations.
+
+The implementation is in:
+
+  src/apps/runtime_apps.cpp
+  src/apps/runtime_apps.h
+  src/patterns/audio_level_meter_pattern.cpp
+  src/patterns/audio_level_meter_pattern.h
+  src/playlists/audio_meter_playlist.cpp
+  src/led/led_panel.cpp
+
+
+1. WHAT APP 1 IS
+----------------
+App 1 is currently an amplitude meter across five LED bars. Despite the
+historical name "equalizer", it does not perform frequency analysis and does
+not provide separate bass, mid, or treble bands.
+
+All five bars receive the same processed audio level. They differ only in
+their randomly selected maximum height after detected audio transients. The
+result is a coordinated five-bar level display with slightly different bar
+limits, rather than five independent frequency meters.
+
+App 1 also owns the 15-effect overlay-event pool. Pressing Event temporarily
+draws a selected overlay on top of the equalizer. The underlying equalizer
+continues updating while the overlay is active.
+
+
+2. APP STARTUP AND LIFECYCLE
+----------------------------
+The full-system boot sequence is:
+
+  1. Initialize the LED panel at the configured global brightness.
+  2. Initialize the VS1053 and SD card.
+  3. Read the A1 volume slider and apply the corresponding audio attenuation.
+  4. Initialize the button inputs and the App Manager.
+  5. Start App 1, Equalizer + Event.
+
+When App 1 begins:
+
+  - The base LED frame is cleared.
+  - The audio-meter playlist is initialized.
+  - The meter begins with a 2.5 V ADC-center estimate, zero envelope, and
+    five 60-LED maximum heights.
+  - The shuffled user-track player starts a track from the 0001-0025 range.
+  - The App 1 overlay system and its weighted event selector are reset.
+
+Immediately after the active app begins, App Manager pauses the newly started
+music track. This means the device boots with the visual system ready and the
+selected track paused. Pause/Play starts or resumes the music.
+
+App 1 is left when Mode is pressed. App Manager stops App 1, plays the target
+app's transition cue, and then activates App 2 after the cue ends or after the
+five-second transition timeout.
+
+
+3. MUSIC PLAYBACK
+-----------------
+App 1 uses ShuffledTrackPlayer with AudioConfig::trackCount, currently 25
+tracks. The player formats user files as four-digit names, beginning with
+0001.mp3 and ending with 0025.mp3 under the current configuration.
+
+Playback behavior:
+
+  - Tracks are shuffled using a Fisher-Yates order.
+  - Each track is played once per pass before the order is reshuffled.
+  - When a track ends, the next track starts automatically.
+  - Next immediately starts the next shuffled track.
+  - Previous restarts the current track if playback is at least five seconds
+    in; otherwise it starts the previous shuffled track.
+  - Pause/Play toggles the VS1053 pause state.
+
+The volume slider is on A1, not A0. Its configured range maps 0-1023 ADC
+counts to VS1053 attenuation from 80 (quiet) down to 0 (maximum output).
+This changes speaker/headphone playback volume and does not change the LED
+meter calculation.
+
+
+4. BUTTON BEHAVIOR IN APP 1
+---------------------------
+The four Arduino button inputs use active-low INPUT_PULLUP wiring. The Mode
+button is read through VS1053 GPIO4. All inputs use a 30 ms debounce period.
+
+  Event       Trigger one overlay event, if the event system is ready.
+  Previous    Previous track, or restart current track within the five-second
+              previous-track window.
+  Pause/Play  Pause or resume the current audio track.
+  Next        Start the next shuffled track.
+  Mode        Handled by App Manager; switch from App 1 to App 2 and play the
+              App 2 transition cue, 9002.mp3.
+
+The App Manager controls the five physical button indicator LEDs for App 1.
+They use the current inverted indication: an LED is on when its button is not
+pressed and goes off while pressed.
+
+
+5. A0 AUDIO INPUT AND EXPECTED SIGNAL
+--------------------------------------
+The audio-analysis input is Pins::audioAnalysisInput, configured as A0.
+The current meter expects an audio waveform centered around approximately
+half the ADC range. With the proposed biased input circuit, that means an AC
+waveform riding around approximately 2.5 V.
+
+The meter does not assume the DC bias is exactly 512 forever. It tracks the
+center in software, which allows moderate bias drift.
+
+The current analog path is:
+
+  A0 analogRead
+       -> software DC tracking
+       -> absolute distance from tracked DC center
+       -> deadband/noise rejection
+       -> attack/decay envelope
+       -> adaptive peak normalization
+       -> LED height and beat-threshold logic
+
+No frequency spectrum, FFT, zero-crossing frequency, or per-frequency energy
+measurement is performed.
+
+
+6. SAMPLE RATE AND A0 SIGNAL PROCESSING
+---------------------------------------
+AudioLevelMeterPattern::update() applies a minimum 200 microsecond interval
+between accepted samples. This creates a theoretical upper limit of 5,000
+accepted samples per second if the loop can run that quickly.
+
+The meter is not driven by a timer or interrupt. The actual rate is limited by
+the full-system loop, LED rendering, VS1053 servicing, input processing, and
+the WS2812 refresh. Therefore the actual App 1 sample rate is much lower than
+5 kHz and is not explicitly measured by the current firmware.
+
+The processing for each accepted sample is:
+
+  1. Read the ADC value.
+  2. Update the DC estimate:
+
+       dcEstimate += 0.0025 * (sample - dcEstimate)
+
+  3. Calculate the absolute distance from that estimate.
+  4. Set values below 3 ADC counts to zero as a noise deadband.
+  5. Track an envelope:
+
+       rising response: 0.50
+       falling response: 0.06
+
+     This gives a fast attack and slower decay.
+  6. Track an adaptive peak:
+
+       rise immediately when the envelope exceeds the peak
+       otherwise decay by multiplying by 0.9975
+       never decay below 8.0
+
+  7. Normalize envelope by adaptive peak and clamp it to the range 0.0-2.0.
+  8. Subtract a small display threshold and multiply by 28:
+
+       displayLevel = max(0, normalized - 0.008) * 28
+
+     The result is then clamped to 1.0 for display scaling.
+
+This is an envelope/peak-normalized level display. It is not RMS, not
+peak-to-peak, and not a true sample-accurate peak detector.
+
+The adaptive peak behaves somewhat like automatic gain normalization: the
+display adapts to recent signal strength. It is not a true automatic gain
+control because it does not change analog gain or apply gain to the signal.
+
+
+7. AUDIO-REACTIVE ANIMATION
+---------------------------
+Each accepted audio sample updates all five bars. The display height is:
+
+  height = displayLevel * maximumHeight[bar]
+
+The height is rounded to an integer and limited to the 60 LEDs in that bar.
+For every bar, every frame writes all 60 logical positions:
+
+  position < height -> colored
+  position >= height -> black
+
+The animation therefore consists of the bar tops rising and falling with the
+smoothed audio envelope. There is no trailing history, independent particle
+motion, gradient movement, or interpolation animation between samples.
+
+The fast attack makes the bars respond quickly to increases in audio. The
+slower decay makes them fall more gradually after the signal drops. Because
+the full bar is rewritten every accepted sample, the frame always represents
+the current calculated level rather than leaving stale pixels behind.
+
+
+8. RANDOMIZED BAR HEIGHTS AND TRANSIENT RESPONSE
+------------------------------------------------
+At meter startup, all five bars have a maximum height of 60 LEDs.
+
+The meter also performs a simple beat/transient crossing test:
+
+  - A beat crossing is allowed only if at least 140 ms have elapsed since the
+    previous one.
+  - A crossing occurs when normalized level reaches at least 0.16 after the
+    previous normalized level was below 0.16.
+  - When this happens, each bar receives a new independent maximum height
+    randomly selected from 30 through 60 LEDs.
+
+This does not detect musical beats in the formal sense. It detects rising
+amplitude threshold crossings and uses them to change the visual composition.
+
+The randomly selected maximum heights remain in force until another accepted
+threshold crossing changes them. Thus, the bars are linked by the same audio
+envelope but may have different top limits and different apparent dynamic
+range.
+
+The use of random() is deterministic unless the system has been seeded. The
+full system seeds the global random generator from an A0 reading combined
+with micros() during startup, so the height choices normally vary between
+boots.
+
+
+9. COLOR PALETTE AND PIXEL PLACEMENT
+------------------------------------
+Colors are selected deterministically by logical vertical position. There is
+no random color selection and no audio-dependent hue change.
+
+The color bands are:
+
+  Logical positions  0-15:  green       (0, 255, 0)
+  Logical positions 16-29: orange       (255, 160, 0)
+  Logical positions 30-41: red          (255, 0, 0)
+  Logical positions 42-51: purple       (140, 0, 255)
+  Logical positions 52-59: magenta      (255, 0, 255)
+
+Only positions below the current height are lit. Consequently, the color at
+the top of a bar depends on the bar height. A short bar shows only green. As
+the bar rises it reveals orange, then red, then purple, and finally magenta.
+
+The color bands are fixed in the logical coordinate system. They do not move
+with the audio level, and they are not recalculated based on the current bar
+height. They therefore function as a fixed vertical intensity scale.
+
+The logical position 0 is intended to be the bottom of every bar. LedPanel's
+physical mapping compensates for wiring direction using:
+
+  reversedBars = {false, true, false, true, false}
+
+Bars 0, 2, and 4 are written in normal physical order. Bars 1 and 3 are
+written in reverse physical order so that logical position 0 remains at the
+physical bottom. This keeps the visual color bands and rising meter direction
+consistent across all five bars.
+
+The output is sent through FastLED's global brightness setting. The current
+default global brightness is 40/255, so the raw RGB values above are further
+scaled at output time.
+
+
+10. FIVE-BAR GEOMETRY
+---------------------
+The panel is treated as five separate vertical bars:
+
+  bar 0: 60 logical pixels, bottom at position 0
+  bar 1: 60 logical pixels, bottom at position 0
+  bar 2: 60 logical pixels, bottom at position 0
+  bar 3: 60 logical pixels, bottom at position 0
+  bar 4: 60 logical pixels, bottom at position 0
+
+The total panel contains 300 addressable LEDs. A physical LED index is based
+on bar number and position, with the two reversed bars mapped in the opposite
+direction as described above.
+
+The equalizer fills only its five bar regions. It does not use the optional
+2-D helper as an independent coordinate surface, and it does not draw between
+bars.
+
+
+11. EVENT OVERLAY SYSTEM
+------------------------
+App 1 has a separate overlay-event catalogue containing 15 effects:
+
+  01 White Curtain Wipe
+  02 Blackout Shock
+  03 Color Takeover
+  04 Closing Shutter
+  05 Contrast Inversion
+  06 White Scan Beam
+  07 Center-Out Flood
+  08 Color Slam
+  09 Bar Lockdown
+  10 Monochrome Freeze
+  11 Impact Cross
+  12 Spotlight Sweep
+  13 Guillotine
+  14 Energy Clamp
+  15 Power Surge
+
+These are separate from Event Only mode's standalone effects. App 1 and App 2
+share this overlay pool.
+
+When Event is pressed:
+
+  1. The base equalizer has already been updated for the current loop.
+  2. The selector chooses an overlay using weighted history.
+  3. The selected overlay chooses a color family, color roles, and an allowed
+     rendering mode.
+  4. The overlay is marked active.
+  5. The panel starts an event frame and clears its event ownership map.
+  6. The overlay claims the pixels it owns.
+  7. showComposed() copies the base frame for unclaimed pixels and the overlay
+     frame for claimed pixels.
+
+The event layer therefore has priority on every pixel it claims. The
+equalizer still refreshes its underlying frame during the event. When the
+event finishes, its temporary claims disappear and the current equalizer frame
+is visible again without needing to reconstruct it.
+
+The overlay is not additive blending. It is ownership-based replacement:
+
+  claimed pixel   -> overlay color
+  unclaimed pixel -> current equalizer color
+
+Some overlay effects intentionally claim most or all of the panel, while
+others leave portions of the equalizer visible.
+
+Each overlay has a fixed duration between 900 and 1900 ms depending on the
+effect. After completion, there is a 150 ms retrigger dead time. A new Event
+press during an active overlay or dead time is ignored.
+
+
+12. OVERLAY COLOR SELECTION
+---------------------------
+Each overlay rerolls its palette when it starts. One of six coordinated color
+families is selected:
+
+  Glacial:      blue, cyan, aqua
+  Celestial:    violet, purple, pink
+  Ember:        red, orange, yellow
+  Pearlescent:  pink, violet, magenta
+  Aurora:       green, aqua, blue
+  Solar:        red, orange, amber
+
+All three colors from the selected family are used, but their roles are
+shuffled into primary, secondary, and highlight colors. A modest gray mix is
+then applied to reduce the extreme saturation slightly without turning the
+colors into white or pastel colors.
+
+The overlay also chooses an animation mode from a per-effect list. This means
+the same named effect can have controlled visual variations on different
+triggers while staying recognizable.
+
+
+13. EVENT SELECTOR RANDOMIZATION
+---------------------------------
+The overlay selector starts with equal weight for all 15 effects. On each
+selection:
+
+  - The four most recent effect IDs are excluded from selection when possible.
+  - The selected effect's weight resets to 1.
+  - Every skipped effect gains one weight, up to 20.
+  - The next random selection is made proportionally to the current weights.
+
+This prevents immediate repeats and makes effects that have not appeared for a
+while progressively more likely. It is weighted variety, not a fixed shuffle.
+
+
+14. FRAME AND COMPOSITION ORDER
+-------------------------------
+The relevant App 1 update order is:
+
+  update music controls
+  service track playback
+  update equalizer base frame
+  accept Event and select/trigger overlay
+  clear event ownership for this frame
+  render active overlay claims
+  compose overlay claims over base frame
+  transmit the final 300-LED frame with FastLED.show()
+
+This order is important. The base equalizer is refreshed before the overlay
+claims are rendered, so the overlay can take priority without stopping the
+audio-reactive meter or permanently modifying its base pixels.
+
+
+15. RESOURCE PROFILE
+--------------------
+The equalizer itself uses small state:
+
+  - One analog pin number.
+  - Several floating-point envelope variables.
+  - Five maximum-height bytes.
+  - One 300-pixel base-frame write pass per accepted sample.
+
+The shared LedPanel owns the larger buffers needed by the complete system:
+
+  - base pixels: 300 CRGB values
+  - event pixels: 300 CRGB values
+  - output pixels: 300 CRGB values
+  - event ownership: 300 bool values
+  - five bar overlay colors
+
+App 1's overlay object additionally contains a 300-byte monochrome snapshot
+for the Monochrome Freeze effect. The 15 overlay renderers are statically
+allocated and do not use dynamic allocation.
+
+The main recurring cost is LED rendering: the equalizer writes up to all 300
+base pixels and the compositor copies/chooses up to all 300 output pixels
+before each FastLED transmission. The implementation is nonblocking, but the
+WS2812 transmission and the full-frame loops limit the practical update rate.
+
+
+16. CURRENT LIMITATIONS AND IMPLICATIONS
+----------------------------------------
+1. It is not a true equalizer.
+   All bars use the same A0 amplitude envelope. Frequency-band behavior would
+   require a different signal path and substantially more sampling/processing.
+
+2. Actual A0 sample rate is not guaranteed to be 5 kHz.
+   The 200 us gate is only an upper-rate limiter. The main loop and LED
+   transmission determine the real rate.
+
+3. The beat detector is amplitude-threshold based.
+   It does not know musical tempo and can respond to vocals, bass hits, or
+   arbitrary loud transients.
+
+4. Adaptive peak normalization changes apparent sensitivity.
+   A loud recent signal can make later moderate audio look smaller until the
+   adaptive peak decays.
+
+5. The color scale is fixed and position-based.
+   It cannot automatically adapt its thresholds to different music levels.
+
+6. Random maximum heights can make the five bars look uneven.
+   This is intentional variation, not frequency separation.
+
+7. The base visual does not use AudioState.level.
+   App 1 samples A0 directly inside AudioLevelMeterPattern. The shared
+   AudioState structure is passed through VisualContext, but full-system App 1
+   does not centrally populate its level from A0 for other patterns.
+
+8. Overlay events can intentionally hide the equalizer.
+   This is expected when an event claims most or all of the panel. It is not
+   the same as the equalizer stopping; the underlying frame continues to be
+   rendered.
+
+
+17. SUMMARY OF THE CURRENT VISUAL BEHAVIOR
+------------------------------------------
+At rest, the panel shows five vertical bars whose heights follow the smoothed
+amplitude of the A0 signal. Each bar rises from the bottom. The lower part is
+green, followed upward by orange, red, purple, and magenta. Audio attacks are
+fast, releases are slower, and recent amplitude controls the adaptive scale.
+
+When a sufficiently strong rising transient is detected, each bar receives a
+new random maximum height between 30 and 60 LEDs. This creates a varied five-
+bar silhouette while preserving a common audio response.
+
+Pressing Event temporarily replaces claimed pixels with one of 15 randomized,
+high-contrast overlay animations. The equalizer remains active underneath and
+returns automatically after the event. Previous, Pause/Play, and Next control
+music; Mode switches to App 2.
+
+
+18. PRACTICAL RECOMMENDATION
+----------------------------
+For the current five-bar visual, the firmware is internally consistent with a
+2.5 V-biased A0 envelope input. No change is required merely to use the meter
+as an amplitude display.
+
+If the goal is a true frequency equalizer or more reliable beat response, the
+important future change is software architecture: sample A0 independently of
+the LED refresh, maintain a central audio feature state, and derive frequency
+or beat features from a sufficiently high-rate sample stream. Changing only
+the LED color logic would not create frequency separation.
+
+For debugging the existing implementation, the most useful measurements are:
+
+  - actual A0 minimum, maximum, and bias voltage with the loudest expected
+    audio
+  - accepted A0 sample count per second in App 1
+  - envelope and adaptive peak values over time
+  - whether apparent meter changes track music transients or are caused by
+    overlay events
+
+No firmware changes were made to create this report.

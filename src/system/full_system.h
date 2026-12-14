@@ -4,6 +4,7 @@
 #include "controls/button_inputs.h"
 #include "controls/controls_manager.h"
 #include "led/led_panel.h"
+#include "runtime/serial_stop_monitor.h"
 #include "system/app_manager.h"
 
 class FullSystem {
@@ -13,6 +14,7 @@ class FullSystem {
   void update();
   void stop();
   void setGuitarHeroDevelopmentMode(bool enabled);
+  void handleA0DiagnosticsCommand(A0DiagnosticsCommand command);
  private:
   void updateVolumeFromSlider();
 

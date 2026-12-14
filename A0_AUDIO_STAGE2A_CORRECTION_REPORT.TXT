@@ -1,0 +1,284 @@
+PULSE PANEL REVIVAL - APP 1 A0 ACQUISITION CORRECTION REPORT
+===============================================================
+
+DATE
+----
+2026-12-13
+
+SCOPE
+-----
+This report documents the correction pass for Stage 2A of the App 1 audio
+acquisition overhaul. The attached correction brief was treated as the
+implementation request. The correction is limited to App 1 acquisition,
+diagnostics, and the App 1 amplitude display path.
+
+The following were preserved:
+  - Existing RC audio hardware assumptions; no electrical compensation added
+  - Existing LED geometry, colors, animation style, playback, buttons,
+    overlays, transitions, and all other applications
+  - A1 volume control and A2 voltage monitoring
+  - Shared AudioState behavior outside App 1
+
+IMPLEMENTED CHANGES
+-------------------
+
+1. Native ADC scale is explicit
+
+The private App 1 ADC acquisition uses the installed Uno R4 framework's native
+12-bit, right-aligned ADC configuration:
+
+  Native range:       0..4095
+  Reference:          AVCC0 / AVSS0
+  Sample/hold states: 24
+  Trigger:            software scan started by a GPT timer callback
+  Channels:           A0, A1, A2 in one scan configuration
+
+The legacy analogRead fallback remains available if the private ADC controller
+cannot be opened. That fallback returns the framework's 10-bit application
+value and is explicitly multiplied by four before entering the native
+diagnostic scale. No global analogReadResolution setting is changed.
+
+The diagnostic output now labels the scale with native_bits and
+native_full_scale, so a future capture cannot confuse 10-bit application
+values with native ADC register values.
+
+2. Timer-paced acquisition
+
+The timer target remains 4,000 scan starts per second. Each timer tick starts
+one three-channel ADC scan. The timer callback does not call analogRead(). The
+ADC scan-complete callback reads the already-converted A0, A1, and A2 channel
+registers and updates fixed-size streaming state.
+
+The expected 20 ms measurement window contains 80 A0 samples. A window is
+accepted only when it contains at least 60 samples. Incomplete windows are
+counted and not used as a valid measurement.
+
+The acquisition layer tracks:
+  - Total delivered scan samples
+  - Timer ticks and dropped timer ticks
+  - ADC read/scan errors
+  - Valid, incomplete, and overwritten windows
+  - Minimum and maximum sample gap
+  - Per-window sample count, min, max, sum, sum of squares, and rail counts
+  - Latest native A0/A1/A2 values from the same scan sequence
+
+No per-sample serial printing is used.
+
+3. DC-bias handling and RMS
+
+For a valid timer window, the mean is calculated from the measured samples.
+AC RMS is calculated as:
+
+  RMS_AC = sqrt(mean(x*x) - mean(x)*mean(x))
+
+This removes the measured DC component of that window. It does not assume a
+fixed 2.5 V bias and does not correct the hardware bias in software.
+
+The diagnostics retain the window mean, minimum, maximum, peak-to-peak, RMS,
+rail counts, and a bounded RMS/absolute-distance proxy. The display path uses
+the window RMS rather than a single slowly sampled A0 value.
+
+4. Noise-compensated display amplitude
+
+While playback is stopped or paused, valid windows update a slowly adapting
+noise-power estimate. When playback is active, that estimate is frozen. The
+display amplitude is calculated by quadrature subtraction:
+
+  compensated = sqrt(max(0, RMS_AC*RMS_AC - noise_power))
+
+A small two-count native-domain gate suppresses residual noise. There is no
+hardcoded bias subtraction and no 28x display multiplier. The normalized level
+uses a bounded adaptive reference with a minimum reference above the learned
+noise floor. This prevents weak noise from being amplified into visible false
+activity.
+
+When playback is not active, the display amplitude is forced to zero and beat
+transients are suppressed. This keeps paused/silent operation from creating
+false flashes.
+
+5. Saturation diagnostics corrected
+
+Display saturation is now measured against the actual normalized display value,
+not against the count of raw ADC samples. The report includes:
+
+  display_updates
+  display_saturated_updates
+  display_saturated_permille
+
+The reported sample rate uses the acquisition layer's delivered scan-count
+delta while the private acquisition is active. It is therefore not reduced by
+the number of 20 ms summaries that the LED loop happened to consume.
+
+6. Lifecycle and peripheral behavior
+
+The private ADC/timer acquisition starts only when App 1 starts. It stops when
+App 1 exits. The timer is stopped/closed and the private ADC controller is
+closed on exit. A1 and A2 readings are cached from the same scan while App 1
+is active, so the normal App 1 loop does not perform competing analogRead calls.
+
+The Arduino core has its own static analogRead ADC containers. Other apps may
+leave that core controller open. If the private App 1 ADC controller cannot be
+opened after a transition, the code reports the failure and safely falls back
+to the legacy analogRead path rather than using a partially configured ADC.
+This is a known lifecycle limitation of the current Arduino framework; a
+future shared ADC service could remove it, but that is outside this correction
+pass.
+
+PERIPHERAL CONFLICT REVIEW
+--------------------------
+
+ADC:
+  The private acquisition uses ADC unit 0 through ADC_Container and explicitly
+  configures the three analog channels. A0, A1, and A2 are read only after the
+  scan-complete event. The channel mapping is resolved through the framework's
+  pin configuration rather than hardcoded channel numbers.
+
+Timer:
+  A free GPT timer is requested through FspTimer. The timer is used only to
+  start scans at the target rate. ADC completion uses the framework ADC scan
+  interrupt.
+
+FastLED:
+  LED rendering remains in the normal foreground path. The acquisition ISR
+  does not render LEDs or print serial data. FastLED's normal interrupt policy
+  remains unchanged; the acquisition design does not assume that the LED data
+  transmission is an uninterrupted critical section.
+
+SPI/audio/SD:
+  No SPI, VS1053, SD, button, overlay, or audio playback peripheral was
+  reassigned by this correction.
+
+DIAGNOSTIC OUTPUT
+-----------------
+
+Existing commands remain:
+
+  a0 diag on
+  a0 diag off
+  a0 diag reset
+  a0 diag status
+
+The header now emits two CSV schemas:
+
+  A0_DIAG_CSV
+    One-second summary containing native ADC distribution, AC RMS, timing,
+    display normalization/saturation, runtime state, and frame timing.
+
+  A0_ACQ_CSV
+    Acquisition lifecycle and scan counters, target rate, native scale, latest
+    A0/A1/A2 values, ADC errors, and display-update counters.
+
+The status line additionally reports target rate, total samples, maximum gap,
+window counts, dropped ticks/windows, scan errors, latest native channel values,
+and A1/A2 readiness.
+
+INTERPRETING THE PREVIOUS CONNECTED CAPTURE
+-------------------------------------------
+
+The values below came from the previously supplied hardware capture and are
+historical input to this correction. They are not a new post-build board
+measurement:
+
+  Mean: approximately 2052-2053 counts
+  Minimum: 1023 repeatedly observed
+  Maximum: approximately 2153-2238
+  High rail equal to samples in the earlier diagnostic representation
+  RMS: approximately 12.8 during silence to 14.6 at high input
+  Approximate acquisition cadence: 4 kHz
+  Maximum observed gap: approximately 316 us
+  Separate bias estimate: approximately 2.15 V
+
+The old output mixed scale assumptions and displayed a constant saturated
+level. The new output will make the native scale, channel values, rail counts,
+delivered samples, and display update counts explicit. The min/max and rail
+fields should therefore be rechecked on the physical board after flashing.
+
+MEASURED BUILD RESULTS
+----------------------
+
+Build command:
+  platformio run -e full_system -e pattern_preview
+
+Result:
+  full_system:      SUCCESS
+  pattern_preview:  SUCCESS
+
+Uno R4 WiFi memory usage after this correction:
+
+  Environment       RAM used          Flash used
+  full_system       20,620 / 32,768   148,808 / 262,144
+                    62.9%             56.8%
+
+  pattern_preview   8,724 / 32,768    77,996 / 262,144
+                    26.6%             29.8%
+
+Compared with the prior Stage 2A build recorded in the earlier report,
+full_system increased by 40 bytes RAM and 832 bytes flash. The memory margin
+is still substantial for this stage, although the full system is past 60% RAM
+and should continue to avoid large buffers and per-event allocation.
+
+MEASURED VERSUS THEORETICAL
+----------------------------
+
+Measured in this pass:
+  - Both firmware targets compile and link successfully.
+  - The linked RAM and flash sizes above.
+  - The framework's installed ADC configuration values inspected locally.
+
+Configured/theoretical until a new board capture is collected:
+  - 4,000 timer scan starts per second.
+  - Approximately 80 delivered samples per 20 ms window.
+  - Native 12-bit/right-aligned ADC values.
+  - Continued acquisition while FastLED transmits.
+
+No physical board was uploaded or electrically tested during this pass. The
+new maximum gap, dropped tick, incomplete-window, scan-error, native-range,
+and display-saturation behavior must be confirmed from a fresh serial capture.
+
+RECOMMENDED HARDWARE TEST
+-------------------------
+
+1. Upload the full_system environment.
+2. Open the monitor at 115200 baud.
+3. Boot into App 1 and allow the system to settle with the audio input quiet.
+4. Send `a0 diag on` and capture at least 10 seconds of output.
+5. Repeat with a playing track at low, medium, and high volume.
+6. Repeat once with the input grounded/floating only if doing so is safe for the
+   revised circuit.
+7. Send `a0 diag status` before leaving App 1 and once after returning to App 1.
+8. Check these fields first:
+
+     native_bits=12
+     native_full_scale=4095
+     sample rate near 4000 Hz
+     max gap near the expected 250 us cadence, with occasional larger gaps
+     scan_read_errors=0
+     incomplete_windows=0 or explainable
+     min/max and rail counts consistent with the actual input
+     display_saturated_permille no longer pinned at 1000
+     A1/A2 ready while App 1 is active
+
+REMAINING RISKS AND FOLLOW-UP
+-----------------------------
+
+  - The hardware's observed bias discrepancy is not corrected in software.
+    Recheck the actual conditioned waveform and ADC reference/grounding.
+  - The framework ADC channel transition behavior is now observable through
+    same-scan A0/A1/A2 values and errors, but a scope or controlled voltage test
+    is still needed to prove settling performance.
+  - The current lifecycle fallback protects mode transitions but does not make
+    the Arduino core's separate ADC ownership model disappear.
+  - Noise-floor learning currently occurs only while playback is not active;
+    if the input is noisy at boot, collect a quiet baseline before testing
+    display response.
+  - No automatic gain-control redesign or visual gain tuning was attempted.
+
+CONCLUSION
+----------
+
+Stage 2A now has an independent, timer-paced App 1 acquisition path with
+native-scale diagnostics, measured-window RMS, bounded noise subtraction,
+explicit loss/error counters, and corrected display saturation accounting.
+The build is healthy and resource usage remains acceptable. The next required
+step is a fresh serial capture from the physical board to distinguish actual
+ADC behavior from the earlier mixed-scale diagnostic results.

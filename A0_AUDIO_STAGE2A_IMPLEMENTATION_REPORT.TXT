@@ -1,0 +1,202 @@
+PULSE PANEL REVIVAL - APP 1 AUDIO OVERHAUL
+STAGE 2A IMPLEMENTATION REPORT
+==========================================
+
+Date: 2026-12-13
+Status: Implemented and compiled; hardware measurements still required
+
+OBJECTIVE
+---------
+Stage 2A moves App 1 A0 measurement out of the LED-rendering loop. It adds a
+timer-paced ADC scan for A0, A1, and A2, performs fixed-size streaming
+measurements over 20 ms windows, and exposes acquisition health through the
+existing serial diagnostics.
+
+IMPLEMENTED FILES
+-----------------
+New:
+  include/audio/a0_audio_acquisition.h
+  src/audio/a0_audio_acquisition.cpp
+
+Updated:
+  src/patterns/audio_level_meter_pattern.h/.cpp
+  src/apps/runtime_apps.h/.cpp
+  src/system/app_manager.h/.cpp
+  src/system/full_system.cpp
+
+ACQUISITION DESIGN
+------------------
+  - App 1 requests a 4,000 Hz periodic GPT timer.
+  - The timer callback starts an ADC scan with R_ADC_ScanStart(). It never
+    calls analogRead().
+  - The ADC scan-complete callback reads the already-converted A0, A1, and A2
+    channels with the Renesas FSP ADC API.
+  - The native RA4M1 12-bit readings are reduced to the existing firmware's
+    10-bit scale (0-1023), preserving the current volume and diagnostic scale.
+  - Samples are accumulated without a sample buffer.
+  - A completed measurement window is approximately 20 ms and contains:
+      mean ADC, AC RMS, minimum, maximum, peak-to-peak,
+      sample count, timing gaps, and rail-count diagnostics.
+  - Only the newest completed window is retained. If the main loop does not
+    consume a window before the next one completes, dropped_windows increases.
+  - A window is marked incomplete below 75% of the expected 80 samples.
+
+DC-BIAS HANDLING
+----------------
+The new AC RMS calculation uses:
+
+  RMS_AC = sqrt(mean(x^2) - mean(x)^2)
+
+The measured mean of each window is therefore removed. No hardcoded 2.5 V,
+512-count, or other assumed hardware bias is subtracted. The tracked DC value
+is retained only for continuity/status and is not used as the new AC offset.
+
+VISUAL BEHAVIOR
+---------------
+The existing App 1 rendering, color bands, adaptive peak behavior, display
+gain, overlays, playback, and button controls were not redesigned. App 1 now
+updates its envelope from each completed AC-RMS window instead of sampling A0
+once from the render loop.
+
+The old analogRead() path remains as an explicit fallback if the independent
+ADC controller cannot be opened. A fallback is announced as:
+
+  A0_ACQ_FALLBACK,analogRead_path
+
+A1 volume control uses the acquisition engine's latest A1 reading while App 1
+owns the ADC. A2 is acquired and reported as voltageReady/readiness data; the
+existing project did not contain a separate A2 voltage-monitor calculation to
+preserve.
+
+SERIAL DIAGNOSTICS
+------------------
+Existing commands remain:
+
+  a0 diag on
+  a0 diag off
+  a0 diag reset
+  a0 diag status
+
+The command status now also emits an A0_ACQ_STATUS line. Diagnostic output
+adds a second CSV family:
+
+  A0_ACQ_CSV,elapsed_ms,target_hz,total_samples,timer_ticks,
+  dropped_timer_ticks,published_windows,incomplete_windows,
+  dropped_windows,max_gap_us,volume_ready,voltage_ready
+
+Each report interval emits an A0_ACQ row with the cumulative acquisition
+counters. The existing A0_DIAG row remains and reports the samples consumed by
+the visual/diagnostic loop. Its mean_abs_or_rms_proxy field is an RMS proxy for
+the new streaming path because exact mean absolute deviation would require a
+second pass or a sample buffer; RMS_AC is the authoritative AC-amplitude
+measurement.
+
+Important initialization/status lines include:
+
+  A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,channels,<A0>,<A1>,<A2>
+  A0_ACQ_INIT,FAIL,...
+  A0_ACQ_STOP
+  A0_ACQ_FALLBACK,analogRead_path
+
+PlatformIO is configured with monitor_filters=log2file. A monitor session is
+therefore saved under logs/device-monitor-YYMMDD-HHMMSS.log. The raw monitor
+text can be copied from that file and the A0_DIAG/A0_ACQ rows treated as CSV.
+
+PERIPHERAL ANALYSIS
+--------------------
+ADC:
+  The Arduino core owns static ADC0 containers for analogRead(). The new
+  acquisition object owns a separate ADC_Container on the same ADC unit and
+  rejects FSP_ERR_ALREADY_OPEN rather than configuring a foreign controller.
+  This prevents unsafe double ownership.
+
+Timer/interrupts:
+  FspTimer selects an available GPT channel and installs one overflow IRQ.
+  The ADC scan-complete IRQ is installed once and reused across App 1 entries;
+  the code deliberately does not call FspTimer::end(), avoiding repeated
+  programmable-vector allocation. App 1 stop stops/closes the timer and closes
+  the ADC controller.
+
+FastLED:
+  The installed FastLED Renesas backend allows interrupts between its short
+  WS2812 timing-critical sections (FASTLED_ALLOW_INTERRUPTS is enabled by the
+  backend). Acquisition can therefore run while LED transmission is in
+  progress, but interrupt latency and any ADC scan overrun must be measured on
+  the actual panel. dropped_timer_ticks and max_gap_us expose that behavior.
+
+Audio/SD/SPI:
+  The new path does not claim SPI, VS1053, or SD resources. It uses ADC0 and a
+  GPT timer only. Audio playback and overlay code remain on their existing
+  paths.
+
+MODE-TRANSITION LIMITATION
+--------------------------
+The Arduino core's analogRead() leaves its static ADC0 controller open. App 1
+boot now avoids the previous startup analogRead(A0) entropy sample so the new
+controller can claim ADC0 on the first boot.
+
+When leaving App 1, the new ADC and timer are stopped/closed. Other existing
+apps still use the old analogRead(A1) volume path. If that path opens the core
+ADC0 controller, a later return to App 1 may produce an A0_ACQ_INIT ADC-open
+failure; the firmware then deliberately falls back to the old path instead of
+breaking a mode transition. This is a safe compatibility fallback, but it
+means a later App 1 entry is not guaranteed to regain 4 kHz acquisition.
+
+The clean long-term solutions are either:
+  1. move all A1/A2 reads to one project-wide ADC service that owns ADC0 for
+     the entire boot session, while enabling high-rate A0 sampling only in
+     App 1; or
+  2. add a supported framework-level ADC close/reconfigure hook for the
+     Arduino core's static analogRead controller.
+
+No framework package was modified in this Stage 2A revision.
+
+BUILD RESULTS
+-------------
+Measured by PlatformIO on the installed Uno R4 WiFi toolchain:
+
+  full_system:
+    RAM:   20,580 / 32,768 bytes = 62.8%
+    Flash: 147,976 / 262,144 bytes = 56.4%
+    Result: SUCCESS
+
+  pattern_preview:
+    RAM:   8,724 / 32,768 bytes = 26.6%
+    Flash: 77,996 / 262,144 bytes = 29.8%
+    Result: SUCCESS
+
+These are compile/link measurements, not runtime acquisition measurements.
+The firmware was not uploaded by this revision, so no 4 kHz rate, gap, drop,
+or ADC-bias result is being claimed as measured hardware data yet.
+
+REQUIRED HARDWARE TEST
+----------------------
+1. Upload full_system and open the 115200 baud monitor with log2file enabled.
+2. Boot into App 1 and confirm A0_ACQ_INIT,OK appears.
+3. Send: a0 diag on
+4. Let the complete silence/low/medium/high test run.
+5. Save the monitor log and inspect A0_ACQ rows.
+6. Calculate actual rate as delta(total_samples) / elapsed_seconds.
+7. Check:
+     - target_hz versus measured sample rate;
+     - max_gap_us while LEDs are rendering;
+     - dropped_timer_ticks;
+     - incomplete_windows;
+     - dropped_windows;
+     - A1 volume response;
+     - A2 voltage readings and hardware range;
+     - mean ADC and RMS_AC under silence and playback.
+8. Trigger a mode transition away from App 1 and back. Record whether the
+   second App 1 entry reports ADC ownership failure or reclaims ADC0.
+9. Repeat with the full 300-LED transmission active and with overlays active.
+
+INTERPRETATION
+--------------
+Success for the first hardware pass is a measured rate near 4,000 Hz, about
+80 samples per 20 ms window, no persistent dropped ticks/windows, and bounded
+max_gap_us during FastLED output. A rate below 2,000 Hz, repeated incomplete
+windows, or growing drops indicates that the ADC scan time, interrupt latency,
+timer choice, or peripheral ownership needs another revision.
+
+The current implementation intentionally reports those conditions rather than
+silently smoothing them into the visual output.

@@ -71,17 +71,32 @@ void updateMusicControls(AppContext& context, ShuffledTrackPlayer& tracks) {
 
 void EqualizerEventApp::begin(AppContext& context) {
   context.panel.clear();
+  audioMeter_ = &audioMeterPattern();
+  diagnosticTestPending_ = false;
+  diagnosticTestActive_ = false;
+  diagnosticTestCompletePending_ = false;
+  diagnosticTestStage_ = diagnosticStageSilence;
+  diagnosticTestStageStartedMs_ = context.nowMs;
+  audioMeter_->setDiagnosticTestContext(diagnosticStageSilence,
+                                        diagnosticSilenceAttenuation);
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
   visuals_.begin(audioMeterPlaylist(), context.panel, visualContext);
   tracks_.begin(context.audio, AudioConfig::trackCount);
   overlayEvents_.begin(context.panel, visualContext);
   overlaySelector_.reset();
+  if (!audioMeter_->startAcquisition(Pins::volumeSlider, Pins::powerSwitch)) {
+    Serial.println(F("A0_ACQ_FALLBACK,analogRead_path"));
+  }
 }
 
 void EqualizerEventApp::update(AppContext& context) {
+  const bool diagnosticsEnabled =
+      audioMeter_ != nullptr && audioMeter_->diagnosticsEnabled();
+  const uint32_t frameStartedUs = diagnosticsEnabled ? micros() : 0;
   updateMusicControls(context, tracks_);
   tracks_.update();
+  updateDiagnosticTest(context);
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
   visuals_.update(context.panel, visualContext);
@@ -103,11 +118,168 @@ void EqualizerEventApp::update(AppContext& context) {
     Serial.println(overlayEventPatternName(overlayEvents_.activeId()));
   }
   context.panel.showComposed();
+  if (diagnosticsEnabled) {
+    audioMeter_->recordFrameTiming(micros() - frameStartedUs);
+    audioMeter_->reportDiagnostics(context.nowMs, context.audio.isPlaying(),
+                                   context.audio.isPaused(),
+                                   overlayEvents_.active());
+  }
+  if (diagnosticTestCompletePending_) {
+    Serial.println(F("A0_DIAG_TEST_COMPLETE"));
+    diagnosticTestCompletePending_ = false;
+    audioMeter_->stopDiagnostics();
+  }
 }
 
 void EqualizerEventApp::stop(AppContext& context) {
   overlayEvents_.cancel();
+  abortDiagnosticTest();
+  if (audioMeter_ != nullptr) {
+    audioMeter_->stopDiagnostics();
+    audioMeter_->stopAcquisition();
+  }
   stopCommon(context);
+}
+
+void EqualizerEventApp::handleA0DiagnosticsCommand(
+    A0DiagnosticsCommand command) {
+  if (audioMeter_ == nullptr) {
+    Serial.println(F("A0 diagnostics unavailable until App 1 has started."));
+    return;
+  }
+  switch (command) {
+    case A0DiagnosticsCommand::Enable:
+      Serial.println(F("A0_DIAG_TEST_BEGIN"));
+      audioMeter_->startDiagnostics();
+      diagnosticTestPending_ = true;
+      diagnosticTestActive_ = false;
+      diagnosticTestCompletePending_ = false;
+      break;
+    case A0DiagnosticsCommand::Disable:
+      abortDiagnosticTest();
+      audioMeter_->stopDiagnostics();
+      break;
+    case A0DiagnosticsCommand::Reset:
+      if (audioMeter_->diagnosticsEnabled()) {
+        Serial.println(F("A0_DIAG_TEST_BEGIN"));
+      }
+      audioMeter_->resetDiagnostics();
+      if (audioMeter_->diagnosticsEnabled()) {
+        diagnosticTestPending_ = true;
+        diagnosticTestActive_ = false;
+        diagnosticTestCompletePending_ = false;
+      }
+      break;
+    case A0DiagnosticsCommand::Status:
+      Serial.print(F("A0 diagnostics: "));
+      Serial.println(audioMeter_->diagnosticsEnabled() ? F("ON") : F("OFF"));
+      audioMeter_->reportAcquisitionStatus(millis());
+      break;
+  }
+}
+
+bool EqualizerEventApp::diagnosticVolumeOverrideActive() const {
+  return diagnosticTestActive_;
+}
+
+bool EqualizerEventApp::audioAcquisitionActive() const {
+  return audioMeter_ != nullptr && audioMeter_->acquisitionActive();
+}
+
+bool EqualizerEventApp::volumeSliderReading(uint16_t& reading) const {
+  return audioMeter_ != nullptr && audioMeter_->volumeSliderReading(reading);
+}
+
+bool EqualizerEventApp::voltageMonitorReading(uint16_t& reading) const {
+  return audioMeter_ != nullptr &&
+         audioMeter_->voltageMonitorReading(reading);
+}
+
+void EqualizerEventApp::updateDiagnosticTest(AppContext& context) {
+  if (audioMeter_ == nullptr || !audioMeter_->diagnosticsEnabled()) return;
+
+  if (diagnosticTestPending_) {
+    diagnosticTestPending_ = false;
+    diagnosticTestActive_ = true;
+    diagnosticTestCompletePending_ = false;
+    diagnosticTestStage_ = diagnosticStageSilence;
+    diagnosticTestStageStartedMs_ = context.nowMs;
+    audioMeter_->setDiagnosticTestContext(diagnosticTestStage_,
+                                          diagnosticSilenceAttenuation);
+    if (context.audio.isPlaying()) context.audio.togglePause();
+    Serial.println(F("A0_DIAG_TEST_STAGE,0,silence,255"));
+  }
+
+  if (!diagnosticTestActive_) return;
+
+  const uint32_t stageDuration =
+      diagnosticTestStage_ == diagnosticStageSilence ? diagnosticSilenceMs
+                                                     : diagnosticVolumeStageMs;
+  if (context.nowMs - diagnosticTestStageStartedMs_ >= stageDuration) {
+    if (diagnosticTestStage_ < diagnosticStageHigh) {
+      ++diagnosticTestStage_;
+      diagnosticTestStageStartedMs_ = context.nowMs;
+      const uint8_t attenuation = diagnosticTestAttenuation();
+      audioMeter_->setDiagnosticTestContext(diagnosticTestStage_, attenuation);
+      Serial.print(F("A0_DIAG_TEST_STAGE,"));
+      Serial.print(diagnosticTestStage_);
+      Serial.print(F(","));
+      if (diagnosticTestStage_ == diagnosticStageLow) {
+        Serial.print(F("low"));
+      } else if (diagnosticTestStage_ == diagnosticStageMedium) {
+        Serial.print(F("medium"));
+      } else {
+        Serial.print(F("high"));
+      }
+      Serial.print(F(","));
+      Serial.println(attenuation);
+    } else {
+      diagnosticTestActive_ = false;
+      diagnosticTestCompletePending_ = true;
+      diagnosticTestStage_ = diagnosticStageComplete;
+      audioMeter_->setDiagnosticTestContext(diagnosticStageComplete,
+                                            diagnosticSilenceAttenuation);
+      if (context.audio.isPlaying()) context.audio.togglePause();
+      Serial.println(F("A0_DIAG_TEST_STAGE,4,complete,255"));
+      return;
+    }
+  }
+
+  if (diagnosticTestStage_ == diagnosticStageSilence) {
+    if (context.audio.isPlaying()) context.audio.togglePause();
+    return;
+  }
+
+  const uint8_t attenuation = diagnosticTestAttenuation();
+  if (context.audio.isPaused()) {
+    context.audio.togglePause();
+  } else if (!context.audio.isPlaying()) {
+    // The current track ended during the test. ShuffledTrackPlayer will have
+    // attempted to advance already; leave the normal player in charge rather
+    // than introducing a second track-selection path here.
+  }
+  context.audio.setVolume(attenuation, attenuation);
+}
+
+void EqualizerEventApp::abortDiagnosticTest() {
+  diagnosticTestPending_ = false;
+  diagnosticTestActive_ = false;
+  diagnosticTestCompletePending_ = false;
+  diagnosticTestStage_ = diagnosticStageSilence;
+  diagnosticTestStageStartedMs_ = 0;
+  if (audioMeter_ != nullptr) {
+    audioMeter_->setDiagnosticTestContext(diagnosticStageSilence,
+                                          diagnosticSilenceAttenuation);
+  }
+}
+
+uint8_t EqualizerEventApp::diagnosticTestAttenuation() const {
+  switch (diagnosticTestStage_) {
+    case diagnosticStageLow: return diagnosticLowAttenuation;
+    case diagnosticStageMedium: return diagnosticMediumAttenuation;
+    case diagnosticStageHigh: return diagnosticHighAttenuation;
+    default: return diagnosticSilenceAttenuation;
+  }
 }
 
 void PlaylistEventApp::resetVisualSelection() {

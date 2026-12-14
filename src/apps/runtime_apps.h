@@ -2,6 +2,7 @@
 
 #include "apps/pattern_preview/new_music_patterns.h"
 #include "audio/shuffled_track_player.h"
+#include "patterns/audio_level_meter_pattern.h"
 #include "patterns/legacy_bar_mix_pattern.h"
 #include "patterns/overlay_event_pattern.h"
 #include "patterns/fireworks_event.h"
@@ -9,6 +10,7 @@
 #include "patterns/guitar_hero_stage1.h"
 #include "playlists/playlist_player.h"
 #include "runtime/app.h"
+#include "runtime/serial_stop_monitor.h"
 #include "apps/simon_says/simon_says_app.h"
 
 // App 1: audio-level/equalizer-style display plus Event overlay.
@@ -17,12 +19,39 @@ class EqualizerEventApp final : public App {
   void begin(AppContext& context) override;
   void update(AppContext& context) override;
   void stop(AppContext& context) override;
+  void handleA0DiagnosticsCommand(A0DiagnosticsCommand command);
+  bool diagnosticVolumeOverrideActive() const;
+  bool audioAcquisitionActive() const;
+  bool volumeSliderReading(uint16_t& reading) const;
+  bool voltageMonitorReading(uint16_t& reading) const;
 
  private:
+  static constexpr uint32_t diagnosticSilenceMs = 5000;
+  static constexpr uint32_t diagnosticVolumeStageMs = 8000;
+  static constexpr uint8_t diagnosticStageSilence = 0;
+  static constexpr uint8_t diagnosticStageLow = 1;
+  static constexpr uint8_t diagnosticStageMedium = 2;
+  static constexpr uint8_t diagnosticStageHigh = 3;
+  static constexpr uint8_t diagnosticStageComplete = 4;
+  static constexpr uint8_t diagnosticSilenceAttenuation = 255;
+  static constexpr uint8_t diagnosticLowAttenuation = 60;
+  static constexpr uint8_t diagnosticMediumAttenuation = 36;
+  static constexpr uint8_t diagnosticHighAttenuation = 12;
+
+  void updateDiagnosticTest(AppContext& context);
+  void abortDiagnosticTest();
+  uint8_t diagnosticTestAttenuation() const;
+
   PlaylistPlayer visuals_;
   ShuffledTrackPlayer tracks_;
   OverlayEventPattern overlayEvents_;
   OverlayEventPatternSelector overlaySelector_;
+  AudioLevelMeterPattern* audioMeter_ = nullptr;
+  bool diagnosticTestPending_ = false;
+  bool diagnosticTestActive_ = false;
+  bool diagnosticTestCompletePending_ = false;
+  uint8_t diagnosticTestStage_ = diagnosticStageSilence;
+  uint32_t diagnosticTestStageStartedMs_ = 0;
 };
 
 // App 2: the complete visual pattern playlist plus Event overlay.

@@ -16,6 +16,10 @@ void loop() {
           guitarHeroDevelopmentMode)) {
     systemRunner.setGuitarHeroDevelopmentMode(guitarHeroDevelopmentMode);
   }
+  A0DiagnosticsCommand a0DiagnosticsCommand;
+  if (stopMonitor.takeA0DiagnosticsCommand(a0DiagnosticsCommand)) {
+    systemRunner.handleA0DiagnosticsCommand(a0DiagnosticsCommand);
+  }
   if (stopMonitor.isStopped()) return;
   systemRunner.update();
 }

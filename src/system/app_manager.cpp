@@ -112,6 +112,30 @@ void AppManager::setGuitarHeroDevelopmentMode(bool enabled) {
   guitarHero_.setDevelopmentMode(enabled);
 }
 
+void AppManager::handleA0DiagnosticsCommand(A0DiagnosticsCommand command) {
+  if (activeIndex_ != 0) {
+    Serial.println(F("A0 diagnostics are available only while App 1 is active."));
+    return;
+  }
+  equalizerEvent_.handleA0DiagnosticsCommand(command);
+}
+
+bool AppManager::diagnosticVolumeOverrideActive() const {
+  return activeIndex_ == 0 && equalizerEvent_.diagnosticVolumeOverrideActive();
+}
+
+bool AppManager::app1AudioAcquisitionActive() const {
+  return activeIndex_ == 0 && equalizerEvent_.audioAcquisitionActive();
+}
+
+bool AppManager::app1VolumeSliderReading(uint16_t& reading) const {
+  return activeIndex_ == 0 && equalizerEvent_.volumeSliderReading(reading);
+}
+
+bool AppManager::app1VoltageMonitorReading(uint16_t& reading) const {
+  return activeIndex_ == 0 && equalizerEvent_.voltageMonitorReading(reading);
+}
+
 void AppManager::updateButtonLeds() {
   // Simon owns the physical button LEDs for its state-specific feedback.
   if (activeIndex_ == 4) return;

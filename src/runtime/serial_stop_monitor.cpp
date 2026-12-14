@@ -21,7 +21,7 @@ bool commandEquals(const char* actual, const char* expected) {
 
 void SerialStopMonitor::begin(Stream& serial) {
   serial_ = &serial;
-  serial_->println(F("Commands: x/off = stop; r = restart; gh dev on/off/status."));
+  serial_->println(F("Commands: t = A0 test; x/off = stop; r = restart; gh dev on/off/status; a0 diag on/off/reset/status."));
 }
 
 bool SerialStopMonitor::update() {
@@ -32,7 +32,17 @@ bool SerialStopMonitor::update() {
     const char received = static_cast<char>(serial_->read());
     const char lower = static_cast<char>(tolower(static_cast<unsigned char>(received)));
 
-    if (commandLength_ > 0 || lower == 'g') {
+    // Single-key shortcut for the complete A0 diagnostic test. It starts on
+    // the keypress, so a serial monitor does not require an additional Enter.
+    // The longer a0 diag commands remain available for control/status actions.
+    if (commandLength_ == 0 && lower == 't') {
+      a0DiagnosticsCommand_ = A0DiagnosticsCommand::Enable;
+      a0DiagnosticsCommandPending_ = true;
+      serial_->println(F("A0 diagnostics command queued: ON"));
+      continue;
+    }
+
+    if (commandLength_ > 0 || lower == 'g' || lower == 'a') {
       if (lower == '\n' || lower == '\r') {
         if (commandLength_ > 0) processCommand();
         commandLength_ = 0;
@@ -83,6 +93,14 @@ bool SerialStopMonitor::takeGuitarHeroDevelopmentModeChange(bool& enabled) {
   return true;
 }
 
+bool SerialStopMonitor::takeA0DiagnosticsCommand(
+    A0DiagnosticsCommand& command) {
+  if (!a0DiagnosticsCommandPending_) return false;
+  command = a0DiagnosticsCommand_;
+  a0DiagnosticsCommandPending_ = false;
+  return true;
+}
+
 void SerialStopMonitor::processCommand() {
   if (commandEquals(commandBuffer_, "gh dev on")) {
     guitarHeroDevelopmentMode_ = true;
@@ -95,5 +113,21 @@ void SerialStopMonitor::processCommand() {
   } else if (commandEquals(commandBuffer_, "gh dev status")) {
     serial_->print(F("Guitar Hero development mode: "));
     serial_->println(guitarHeroDevelopmentMode_ ? F("ON") : F("OFF"));
+  } else if (commandEquals(commandBuffer_, "a0 diag on")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::Enable;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 diagnostics command queued: ON"));
+  } else if (commandEquals(commandBuffer_, "a0 diag off")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::Disable;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 diagnostics command queued: OFF"));
+  } else if (commandEquals(commandBuffer_, "a0 diag reset")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::Reset;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 diagnostics command queued: RESET"));
+  } else if (commandEquals(commandBuffer_, "a0 diag status")) {
+    a0DiagnosticsCommand_ = A0DiagnosticsCommand::Status;
+    a0DiagnosticsCommandPending_ = true;
+    serial_->println(F("A0 diagnostics command queued: STATUS"));
   }
 }
