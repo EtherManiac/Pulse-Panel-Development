@@ -89,6 +89,13 @@ User audio: 0000.mp3 through 1000.mp3. The current shuffle starts at 0001 and
 expects 25 populated tracks.
 System audio: 9000.mp3 through 9999.mp3.
 
+App 3 Event Only audio allocation: 7000-7049. IDs 7000-7001 are
+randomization toggle callouts; 7002-7009 are spare system cues; 7010-7029
+are event-name announcements; and 7030-7049 are event soundtracks. 7030 is
+reserved for a possible future Fireworks relocation and is not currently
+used. The initial App 3 files are 7000, 7001, 7010, 7011, existing 9005,
+and 7031.
+
 Important assignments:
   9000  Guitar Hero startup lights
   9001  App 1 cue, reserved/currently unused

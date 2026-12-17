@@ -61,7 +61,8 @@ class AudioLevelMeterPattern final : public Pattern {
   void resetVisualMotion();
   void updateAudioDerivative(float normalized, uint32_t sampleUs,
                              bool valid);
-  float applyCurvatureLimits(float commonHeight, float curvature) const;
+  void redistributeWeightTargets();
+  void resetChannelDistribution();
   void recordRuntimeState(uint32_t nowMs, bool playbackPlaying,
                           bool playbackPaused, bool overlayActive);
   void resetDiagnosticWindow(uint32_t nowMs);
@@ -72,6 +73,7 @@ class AudioLevelMeterPattern final : public Pattern {
                           const uint16_t* noise, const uint16_t* compensated,
                           const int16_t* snr, uint8_t validMask);
   void reportBandSummary(uint32_t elapsedMs);
+  void reportVisualSummary(uint32_t elapsedMs);
   bool writeDiagnosticLine(const char* line);
   void writeDiagnosticHeader();
   CRGB colorForHeight(uint16_t position) const;
@@ -99,10 +101,19 @@ class AudioLevelMeterPattern final : public Pattern {
   float volumeCompensationFactor_ = 1.0f;
   static constexpr uint8_t normalizationReferenceAttenuation = 36;
   static constexpr float maximumCompensationFactor = 4.0f;
-  static constexpr uint16_t normalizationStartupReference = 128;
+  // 128 counts was high enough to prevent quiet but valid songs from ever
+  // reaching useful display height. The noise-margin gate still rejects
+  // noise; this floor only prevents the startup/reference clamp from
+  // suppressing low-level tracks.
+  static constexpr uint16_t normalizationStartupReference = 24;
   static constexpr uint16_t normalizationMaximumReference = 8191;
   static constexpr uint8_t normalizationHistogramBins = 64;
-  static constexpr uint16_t normalizationHistorySize = 256;
+  // 4:1 decimation of 20 ms windows gives about 5.1 seconds of active
+  // history. This intentionally follows song-level loudness changes rather
+  // than holding a conservative reference for most of a track.
+  static constexpr uint16_t normalizationHistorySize = 64;
+  static constexpr uint8_t normalizationTargetPercentile = 25;
+  static constexpr float normalizationTargetAmplitude = 0.85f;
   uint8_t normalizationHistory_[normalizationHistorySize] = {};
   uint16_t normalizationHistogram_[normalizationHistogramBins] = {};
   uint16_t normalizationHistoryCount_ = 0;
@@ -117,14 +128,18 @@ class AudioLevelMeterPattern final : public Pattern {
   uint32_t lastSampleUs_ = 0;
   uint32_t lastBeatMs_ = 0;
   float visualHeight_ = 0.0f;
-  float visualCurvature_ = 0.0f;
   float targetVisualHeight_ = 0.0f;
-  float targetVisualCurvature_ = 0.0f;
   float normalizedAudio_ = 0.0f;
   float derivative_ = 0.0f;
   float lastDerivativeInput_ = 0.0f;
   bool derivativeHasSample_ = false;
   uint32_t derivativeLastSampleUs_ = 0;
+  float channelWeights_[LedConfig::barCount] = {1, 1, 1, 1, 1};
+  float targetChannelWeights_[LedConfig::barCount] = {1, 1, 1, 1, 1};
+  float targetBarHeights_[LedConfig::barCount] = {};
+  float renderedBarHeights_[LedConfig::barCount] = {};
+  uint32_t lastTransientUs_ = 0;
+  uint32_t redistributionCount_ = 0;
   bool visualHasRenderTime_ = false;
   uint32_t lastRenderMs_ = 0;
   bool lastTrackPlaying_ = false;
@@ -204,4 +219,8 @@ class AudioLevelMeterPattern final : public Pattern {
   uint64_t bandRawSum_[A0BandAnalysis::bandCount] = {};
   uint64_t bandCompensatedSum_[A0BandAnalysis::bandCount] = {};
   uint32_t bandValidCount_[A0BandAnalysis::bandCount] = {};
+  uint32_t visualActiveFrames_ = 0;
+  uint32_t visualExcludedFrames_ = 0;
+  uint64_t visualHeightSum_ = 0;
+  uint16_t visualHeightHistogram_[LedConfig::ledsPerBar + 1U] = {};
 };

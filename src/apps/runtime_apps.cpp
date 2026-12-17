@@ -443,70 +443,185 @@ void PlaylistEventApp::stop(AppContext& context) {
   stopCommon(context);
 }
 
+const EventOnlyApp::EventDescriptor& EventOnlyApp::eventAt(uint8_t index) {
+  static const EventDescriptor events[eventCount] = {
+      {EventId::Fireworks, "Fireworks", AudioConfig::fireworksAnnouncementCue,
+       AudioConfig::fireworksEventTrack},
+      {EventId::Thunderstorm, "Thunderstorm",
+       AudioConfig::thunderstormAnnouncementCue,
+       AudioConfig::thunderstormEventTrack},
+  };
+  return events[index < eventCount ? index : 0];
+}
+
+uint8_t EventOnlyApp::eventIndex(EventId id) const {
+  for (uint8_t index = 0; index < eventCount; ++index) {
+    if (eventAt(index).id == id) return index;
+  }
+  return 0;
+}
+
+void EventOnlyApp::resetEventState() {
+  selectedEvent_ = EventId::Fireworks;
+  activeEvent_ = EventId::None;
+  lastRandomEvent_ = EventId::None;
+  randomizationEnabled_ = false;
+  shuffleIndex_ = eventCount;
+  for (uint8_t index = 0; index < eventCount; ++index) shuffleOrder_[index] = index;
+}
+
+void EventOnlyApp::shuffleEvents() {
+  for (uint8_t index = eventCount - 1; index > 0; --index) {
+    const uint8_t swapWith = static_cast<uint8_t>(random(index + 1));
+    const uint8_t value = shuffleOrder_[index];
+    shuffleOrder_[index] = shuffleOrder_[swapWith];
+    shuffleOrder_[swapWith] = value;
+  }
+  if (eventCount > 1 && lastRandomEvent_ != EventId::None &&
+      eventAt(shuffleOrder_[0]).id == lastRandomEvent_) {
+    const uint8_t value = shuffleOrder_[0];
+    shuffleOrder_[0] = shuffleOrder_[1];
+    shuffleOrder_[1] = value;
+  }
+  shuffleIndex_ = 0;
+}
+
+EventOnlyApp::EventId EventOnlyApp::nextRandomEvent() {
+  if (eventCount == 0) return EventId::None;
+  if (shuffleIndex_ >= eventCount) shuffleEvents();
+  return eventAt(shuffleOrder_[shuffleIndex_++]).id;
+}
+
+bool EventOnlyApp::startEvent(AppContext& context, EventId id) {
+  if (id == EventId::None || activeEvent_ != EventId::None) return false;
+  const EventDescriptor& descriptor = eventAt(eventIndex(id));
+  context.audio.stop();
+  context.panel.clear();
+  const bool audioStarted = context.audio.play(descriptor.soundtrack);
+  if (id == EventId::Fireworks) {
+    fireworks_.trigger(context.nowMs, audioStarted);
+  } else if (id == EventId::Thunderstorm) {
+    thunderstorm_.trigger(context.nowMs, audioStarted);
+  }
+  activeEvent_ = id;
+  selectedEvent_ = id;
+  lastRandomEvent_ = id;
+  idleStandby_ = true;
+  Serial.print(F("Event started: "));
+  Serial.print(descriptor.name);
+  Serial.println(audioStarted ? F(" (audio ok)") : F(" (audio unavailable)"));
+  return true;
+}
+
+bool EventOnlyApp::startSelectedEvent(AppContext& context) {
+  const EventId id = randomizationEnabled_ ? nextRandomEvent() : selectedEvent_;
+  return startEvent(context, id);
+}
+
+bool EventOnlyApp::announceSelection(AppContext& context) {
+  if (selectedEvent_ == EventId::None) return false;
+  context.audio.stop();
+  const EventDescriptor& descriptor = eventAt(eventIndex(selectedEvent_));
+  const bool started = context.audio.play(descriptor.announcement);
+  Serial.print(F("Event selected: "));
+  Serial.println(descriptor.name);
+  return started;
+}
+
+void EventOnlyApp::updateActiveEvent(AppContext& context) {
+  bool complete = false;
+  if (activeEvent_ == EventId::Fireworks) {
+    complete = fireworks_.update(context.panel, context.nowMs,
+                                 context.audio.isPlaying());
+  } else if (activeEvent_ == EventId::Thunderstorm) {
+    complete = thunderstorm_.update(context.panel, context.nowMs,
+                                    context.audio.isPlaying());
+  }
+  if (complete) {
+    activeEvent_ = EventId::None;
+    context.audio.stop();
+    Serial.println(F("Event complete"));
+  }
+}
+
+void EventOnlyApp::cancelActiveEvent(AppContext& context) {
+  fireworks_.cancel();
+  thunderstorm_.cancel();
+  activeEvent_ = EventId::None;
+  context.audio.stop();
+  context.panel.clear();
+}
+
 void EventOnlyApp::begin(AppContext& context) {
   context.audio.stop();
   context.panel.clear();
   context.panel.clearBarOverlays();
   fireworks_.begin(context.panel);
+  thunderstorm_.begin(context.panel);
+  resetEventState();
   tetrisIdle_.begin(context.panel, context.nowMs);
   lastAcceptedInputMs_ = context.nowMs;
   idleStandby_ = false;
   context.panel.showIfDirty();
-  Serial.println(F("Event Mode: Tetris idle home ready; Fireworks Show 9005 armed"));
+  Serial.println(F("Event Mode: Tetris idle home ready; Fireworks selected; randomization off"));
 }
 
 void EventOnlyApp::update(AppContext& context) {
-  bool acceptedInput = false;
-  for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
-    const ControlButton button = static_cast<ControlButton>(index);
-    if (context.buttons.changed(button) && context.buttons.pressed(button)) {
-      acceptedInput = true;
-      break;
+  if (activeEvent_ != EventId::None) {
+    if (context.buttons.changed(ControlButton::Event) &&
+        context.buttons.pressed(ControlButton::Event)) {
+      if (activeEvent_ == EventId::Fireworks && fireworks_.spawnOverlay(context.nowMs)) {
+        Serial.println(F("Silent overlay firework spawned"));
+      } else {
+        Serial.println(F("Active event retrigger ignored"));
+      }
     }
-  }
-  if (acceptedInput) lastAcceptedInputMs_ = context.nowMs;
-
-  if (context.buttons.changed(ControlButton::Event) &&
-      context.buttons.pressed(ControlButton::Event)) {
-    idleStandby_ = true;
-    context.panel.clear();
-    if (!fireworks_.active()) {
-      const bool audioStarted =
-          context.audio.play(AudioConfig::fireworksEventTrack);
-      fireworks_.trigger(context.nowMs, audioStarted);
-      Serial.println(audioStarted ? F("Fireworks Show 9005 started")
-                                  : F("Fireworks Show started; audio unavailable"));
-    } else if (fireworks_.spawnOverlay(context.nowMs)) {
-      Serial.println(F("Silent overlay firework spawned"));
-    } else {
-      Serial.println(F("Silent overlay cap reached; trigger ignored"));
-    }
+    updateActiveEvent(context);
+    context.panel.showIfDirty();
+    return;
   }
 
+  const bool eventPressed = context.buttons.changed(ControlButton::Event) &&
+                            context.buttons.pressed(ControlButton::Event);
   const bool previousPressed =
       context.buttons.changed(ControlButton::Previous) &&
       context.buttons.pressed(ControlButton::Previous);
   const bool nextPressed = context.buttons.changed(ControlButton::Next) &&
                            context.buttons.pressed(ControlButton::Next);
-  if (previousPressed || nextPressed) {
-    Serial.println(F("Fireworks Show 9005 is the only active Event Mode effect"));
+  const bool pausePressed =
+      context.buttons.changed(ControlButton::PausePlay) &&
+      context.buttons.pressed(ControlButton::PausePlay);
+  if (eventPressed || previousPressed || nextPressed || pausePressed) {
+    lastAcceptedInputMs_ = context.nowMs;
   }
 
-  if (fireworks_.update(context.panel, context.nowMs,
-                        context.audio.isPlaying())) {
-    Serial.println(F("Fireworks Show 9005 complete"));
-    idleStandby_ = true;
+  if (eventPressed) {
+    startSelectedEvent(context);
+  } else if (previousPressed || nextPressed) {
+    if (!randomizationEnabled_) {
+      const uint8_t current = eventIndex(selectedEvent_);
+      selectedEvent_ = eventAt(static_cast<uint8_t>(
+          (current + (previousPressed ? eventCount - 1U : 1U)) % eventCount)).id;
+      announceSelection(context);
+    } else {
+      Serial.println(F("Event selection ignored while randomized"));
+    }
+  } else if (pausePressed) {
+    randomizationEnabled_ = !randomizationEnabled_;
+    context.audio.stop();
+    context.audio.play(randomizationEnabled_ ? AudioConfig::eventRandomizeOnCue
+                                             : AudioConfig::eventRandomizeOffCue);
+    Serial.println(randomizationEnabled_ ? F("Event randomization on")
+                                         : F("Event randomization off"));
   }
 
-  if (!fireworks_.active()) {
+  if (activeEvent_ == EventId::None) {
     if (idleStandby_) {
       if (context.nowMs - lastAcceptedInputMs_ >= idleReturnDelayMs) {
         idleStandby_ = false;
         tetrisIdle_.begin(context.panel, context.nowMs);
         Serial.println(F("Event Mode: Tetris idle home resumed"));
       } else {
-        // Keep the post-event standby frame black until the inactivity delay
-        // has elapsed. Ordinary non-event inputs only reset the timer.
         context.panel.clear();
       }
     } else {
@@ -517,7 +632,7 @@ void EventOnlyApp::update(AppContext& context) {
 }
 
 void EventOnlyApp::stop(AppContext& context) {
-  fireworks_.cancel();
+  cancelActiveEvent(context);
   tetrisIdle_.stop(context.panel);
   idleStandby_ = true;
   stopCommon(context);

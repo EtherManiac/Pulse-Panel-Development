@@ -7,25 +7,29 @@
 namespace {
 // App 1 renderer tuning only. Audio acquisition and normalization use their
 // existing constants and are deliberately not coupled to these values.
-constexpr float visualGain = 2.0f;
-constexpr float visualGamma = 1.0f;
-constexpr float visualRiseTauSeconds = 0.020f;
+constexpr float visualGain = 1.0f;
+constexpr float visualGamma = 0.85f;
+constexpr float channelWeightVariation = 0.30f;
+constexpr float channelWeightTransitionSeconds = 0.250f;
+constexpr float transientThresholdPerSecond = 0.45f;
+constexpr float transientDeadbandPerSecond = 0.15f;
+constexpr uint32_t transientRefractoryUs = 250000UL;
+constexpr float visualRiseTauSeconds = 0.025f;
 constexpr float visualFallTauSeconds = 0.100f;
-constexpr float curvatureLimitLeds = 12.0f;
 constexpr float derivativeTauSeconds = 0.060f;
-constexpr float derivativeDeadbandPerSecond = 0.15f;
 constexpr float derivativeFullScalePerSecond = 3.0f;
 constexpr uint8_t paletteStopCount = 5;
 constexpr uint8_t paletteCount = 8;
+constexpr uint8_t paletteStopPositions[paletteStopCount] = {0, 18, 40, 70, 100};
 const CRGB paletteStops[paletteCount][paletteStopCount] = {
-    {CRGB(0x07, 0x3F, 0xA9), CRGB(0x00, 0xB7, 0xD9), CRGB(0x00, 0xED, 0x91), CRGB(0xB5, 0xFF, 0xBC), CRGB(0xEC, 0xFF, 0xFF)},
-    {CRGB(0xA3, 0x08, 0x30), CRGB(0xFF, 0x38, 0x24), CRGB(0xFF, 0x85, 0x00), CRGB(0xFF, 0xDA, 0x50), CRGB(0xFF, 0xF4, 0xCF)},
-    {CRGB(0x28, 0x21, 0xB0), CRGB(0x78, 0x41, 0xEE), CRGB(0xD5, 0x28, 0xFA), CRGB(0xFF, 0x76, 0xCF), CRGB(0xFF, 0xE1, 0xFF)},
-    {CRGB(0x15, 0x32, 0xAD), CRGB(0x19, 0x78, 0xEC), CRGB(0x21, 0xC7, 0xFF), CRGB(0x9F, 0xEF, 0xFF), CRGB(0xF0, 0xFF, 0xFF)},
-    {CRGB(0x51, 0x27, 0xB4), CRGB(0xB8, 0x2B, 0xA3), CRGB(0xF4, 0x4E, 0x78), CRGB(0xFF, 0x99, 0x57), CRGB(0xFF, 0xDE, 0xB0)},
-    {CRGB(0x07, 0x5C, 0x3D), CRGB(0x12, 0xAF, 0x38), CRGB(0x75, 0xEB, 0x16), CRGB(0xD7, 0xFF, 0x36), CRGB(0xF8, 0xFF, 0xD1)},
-    {CRGB(0x9B, 0x29, 0x10), CRGB(0xCF, 0x63, 0x10), CRGB(0xEF, 0xA8, 0x1C), CRGB(0xFF, 0xDE, 0x69), CRGB(0xFF, 0xF8, 0xDC)},
-    {CRGB(0x14, 0x2B, 0xD0), CRGB(0x32, 0x6B, 0xFF), CRGB(0xB7, 0x2A, 0xF1), CRGB(0xFF, 0x39, 0xB9), CRGB(0xFF, 0xBF, 0xED)},
+    {CRGB(0x18, 0x38, 0xD8), CRGB(0x00, 0xB8, 0xFF), CRGB(0x00, 0xE8, 0x79), CRGB(0xB8, 0xFF, 0x28), CRGB(0xE8, 0xFF, 0xFF)},
+    {CRGB(0xC9, 0x00, 0x50), CRGB(0xFF, 0x25, 0x00), CRGB(0xFF, 0x88, 0x00), CRGB(0xFF, 0xE0, 0x00), CRGB(0xFF, 0xF0, 0xB0)},
+    {CRGB(0x25, 0x35, 0xFF), CRGB(0x79, 0x30, 0xE8), CRGB(0xE0, 0x00, 0xFF), CRGB(0xFF, 0x39, 0x95), CRGB(0xFF, 0xE2, 0xFF)},
+    {CRGB(0x14, 0x28, 0xC8), CRGB(0x00, 0x7C, 0xFF), CRGB(0x00, 0xE5, 0xE5), CRGB(0x9C, 0xFF, 0xEF), CRGB(0xF0, 0xFF, 0xFF)},
+    {CRGB(0x54, 0x20, 0xD0), CRGB(0xE0, 0x20, 0xA0), CRGB(0xFF, 0x40, 0x50), CRGB(0xFF, 0x9B, 0x20), CRGB(0xFF, 0xE6, 0xA0)},
+    {CRGB(0x00, 0x6B, 0x50), CRGB(0x00, 0xC9, 0x34), CRGB(0x8E, 0xEB, 0x00), CRGB(0xE8, 0xFF, 0x35), CRGB(0xF8, 0xFF, 0xD1)},
+    {CRGB(0x9E, 0x16, 0x00), CRGB(0xE6, 0x4C, 0x00), CRGB(0xFF, 0xB0, 0x00), CRGB(0xFF, 0xE2, 0x34), CRGB(0xFF, 0xF8, 0xDC)},
+    {CRGB(0x16, 0x38, 0xE8), CRGB(0x00, 0xA8, 0xFF), CRGB(0x98, 0x26, 0xFF), CRGB(0xFF, 0x14, 0x93), CRGB(0xFF, 0xBF, 0xEA)},
 };
 }
 
@@ -268,7 +272,7 @@ void AudioLevelMeterPattern::learnTrackReference(float volumeEnvelope,
                                                  bool playbackPlaying) {
   if (!playbackPlaying) return;
   if (normalizationStartUs_ == 0) normalizationStartUs_ = sampleUs;
-  if (sampleUs - normalizationStartUs_ < 4000000UL) return;
+  if (sampleUs - normalizationStartUs_ < 1500000UL) return;
 
   const float noiseMargin = max(1.0f, noiseFloorRms_ *
                                       volumeCompensationFactor_ * 1.25f);
@@ -297,7 +301,9 @@ void AudioLevelMeterPattern::learnTrackReference(float volumeEnvelope,
       normalizationHistoryCount_ < 16U) return;
   normalizationLastUpdateUs_ = sampleUs;
   const uint16_t targetRank = static_cast<uint16_t>(
-      (static_cast<uint32_t>(normalizationHistoryCount_) * 95U + 99U) / 100U);
+      (static_cast<uint32_t>(normalizationHistoryCount_) *
+           normalizationTargetPercentile + 99U) /
+      100U);
   uint16_t cumulative = 0;
   uint8_t percentileBin = normalizationHistogramBins - 1U;
   for (uint8_t i = 0; i < normalizationHistogramBins; ++i) {
@@ -310,10 +316,14 @@ void AudioLevelMeterPattern::learnTrackReference(float volumeEnvelope,
   const float percentile = (static_cast<float>(percentileBin) + 0.5f) *
                            normalizationMaximumReference /
                            normalizationHistogramBins;
-  const float targetReference = constrain(percentile / 0.90f,
-                                          static_cast<float>(normalizationStartupReference),
-                                          static_cast<float>(normalizationMaximumReference));
-  const float alpha = targetReference > trackReference_ ? 0.15f : 0.03f;
+  const float targetReference = constrain(
+      percentile / normalizationTargetAmplitude,
+      static_cast<float>(normalizationStartupReference),
+      static_cast<float>(normalizationMaximumReference));
+  // A falling reference increases visual gain; allow that to settle faster
+  // than a rising reference so quiet tracks recover without making loud-track
+  // peaks clip abruptly.
+  const float alpha = targetReference < trackReference_ ? 0.25f : 0.02f;
   trackReference_ += alpha * (targetReference - trackReference_);
   normalizationHasReference_ = true;
 }
@@ -338,27 +348,48 @@ void AudioLevelMeterPattern::updateDisplayFromAmplitude(
                               : visualFallTauSeconds;
   visualHeight_ += (1.0f - expf(-dt / heightTau)) *
                    (targetVisualHeight_ - visualHeight_);
-  targetVisualCurvature_ = applyCurvatureLimits(targetVisualHeight_,
-                                                targetVisualCurvature_);
-  const float curvatureTau = fabsf(targetVisualCurvature_) >
-                                     fabsf(visualCurvature_)
-                                 ? visualRiseTauSeconds
-                                 : visualFallTauSeconds;
-  visualCurvature_ += (1.0f - expf(-dt / curvatureTau)) *
-                      (targetVisualCurvature_ - visualCurvature_);
+  const float weightAlpha = 1.0f - expf(-dt / channelWeightTransitionSeconds);
+  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+    channelWeights_[bar] += weightAlpha *
+                            (targetChannelWeights_[bar] - channelWeights_[bar]);
+  }
+  float weightSum = 0.0f;
+  for (float weight : channelWeights_) weightSum += weight;
+  const float weightMean = weightSum / LedConfig::barCount;
+  for (float& weight : channelWeights_) weight /= max(0.001f, weightMean);
+  redistributeWeightTargets();
+
+  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+    const float desired = targetBarHeights_[bar];
+    const float tau = desired > renderedBarHeights_[bar]
+                          ? visualRiseTauSeconds
+                          : visualFallTauSeconds;
+    renderedBarHeights_[bar] += (1.0f - expf(-dt / tau)) *
+                                (desired - renderedBarHeights_[bar]);
+  }
 
   if (diagnosticsEnabled_) {
     ++diagnosticsDisplayCount_;
-    if (visualHeight_ >= LedConfig::ledsPerBar - 0.01f) {
+    bool active = amplitude > 0.01f;
+    if (active && visualHeight_ >= LedConfig::ledsPerBar - 0.01f) {
       ++diagnosticsSaturatedDisplayCount_;
     }
+    if (active && context.audio.trackPlaying) {
+      float meanRenderedHeight = 0.0f;
+      for (float height : renderedBarHeights_) meanRenderedHeight += height;
+      meanRenderedHeight /= LedConfig::barCount;
+      ++visualActiveFrames_;
+      visualHeightSum_ += static_cast<uint32_t>(meanRenderedHeight * 100.0f + 0.5f);
+      ++visualHeightHistogram_[static_cast<uint16_t>(constrain(
+          meanRenderedHeight + 0.5f, 0.0f,
+          static_cast<float>(LedConfig::ledsPerBar)))];
+    } else {
+      ++visualExcludedFrames_;
+    }
   }
-  static constexpr float shape[LedConfig::barCount] =
-      {-1.0f, 0.25f, 1.5f, 0.25f, -1.0f};
   for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
     if (!(barMask_ & (1U << bar))) continue;
-    const float height = constrain(visualHeight_ + shape[bar] * visualCurvature_,
-                                   0.0f,
+    const float height = constrain(renderedBarHeights_[bar], 0.0f,
                                    static_cast<float>(LedConfig::ledsPerBar));
     const uint16_t fullPixels = static_cast<uint16_t>(height);
     const uint8_t fractional = static_cast<uint8_t>(
@@ -377,12 +408,59 @@ void AudioLevelMeterPattern::updateDisplayFromAmplitude(
   }
 }
 
+void AudioLevelMeterPattern::resetChannelDistribution() {
+  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+    channelWeights_[bar] = 1.0f;
+    targetChannelWeights_[bar] = 1.0f;
+    targetBarHeights_[bar] = 0.0f;
+    renderedBarHeights_[bar] = 0.0f;
+  }
+  lastTransientUs_ = 0;
+  redistributionCount_ = 0;
+}
+
+void AudioLevelMeterPattern::redistributeWeightTargets() {
+  float desired[LedConfig::barCount] = {};
+  float remaining = targetVisualHeight_ * LedConfig::barCount;
+  bool available[LedConfig::barCount] = {true, true, true, true, true};
+  for (uint8_t pass = 0; pass < LedConfig::barCount; ++pass) {
+    float availableWeight = 0.0f;
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      if (available[bar]) availableWeight += channelWeights_[bar];
+    }
+    if (availableWeight <= 0.0f || remaining <= 0.0f) break;
+    bool clipped = false;
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      if (!available[bar]) continue;
+      const float share = remaining * channelWeights_[bar] / availableWeight;
+      if (share > LedConfig::ledsPerBar) {
+        desired[bar] = LedConfig::ledsPerBar;
+        remaining -= desired[bar];
+        available[bar] = false;
+        clipped = true;
+      }
+    }
+    if (!clipped) {
+      for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+        if (available[bar]) {
+          desired[bar] = remaining * channelWeights_[bar] / availableWeight;
+        }
+      }
+      remaining = 0.0f;
+    }
+  }
+  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+    targetBarHeights_[bar] = constrain(desired[bar], 0.0f,
+                                       static_cast<float>(LedConfig::ledsPerBar));
+  }
+}
+
 void AudioLevelMeterPattern::resetVisualMotion() {
   derivative_ = 0.0f;
   lastDerivativeInput_ = normalizedAudio_;
   derivativeHasSample_ = false;
   derivativeLastSampleUs_ = 0;
-  targetVisualCurvature_ = 0.0f;
+  resetChannelDistribution();
 }
 
 void AudioLevelMeterPattern::updateAudioDerivative(float normalized,
@@ -408,35 +486,20 @@ void AudioLevelMeterPattern::updateAudioDerivative(float normalized,
   derivativeLastSampleUs_ = sampleUs;
   derivativeHasSample_ = true;
   const float magnitude = fabsf(derivative_);
-  if (magnitude <= derivativeDeadbandPerSecond) {
-    targetVisualCurvature_ = 0.0f;
-  } else {
-    const float fraction = constrain(
-        (magnitude - derivativeDeadbandPerSecond) /
-            (derivativeFullScalePerSecond - derivativeDeadbandPerSecond),
-        0.0f, 1.0f);
-    targetVisualCurvature_ = copysignf(curvatureLimitLeds * fraction,
-                                       derivative_);
-  }
-}
-
-float AudioLevelMeterPattern::applyCurvatureLimits(float commonHeight,
-                                                   float curvature) const {
-  const float floor = constrain(commonHeight, 0.0f,
-                                static_cast<float>(LedConfig::ledsPerBar));
-  const float headroom = LedConfig::ledsPerBar - floor;
-  static constexpr float shape[LedConfig::barCount] =
-      {-1.0f, 0.25f, 1.5f, 0.25f, -1.0f};
-  float scale = 1.0f;
-  for (float coefficient : shape) {
-    const float contribution = coefficient * curvature;
-    if (contribution < 0.0f && contribution < -floor) {
-      scale = min(scale, floor / -contribution);
-    } else if (contribution > 0.0f && contribution > headroom) {
-      scale = min(scale, headroom / contribution);
+  if (normalized > 0.05f && derivative_ > transientThresholdPerSecond &&
+      sampleUs - lastTransientUs_ >= transientRefractoryUs) {
+    lastTransientUs_ = sampleUs;
+    for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+      const float variation = (static_cast<float>(random(2001)) / 1000.0f - 1.0f) *
+                              channelWeightVariation;
+      targetChannelWeights_[bar] = 1.0f + variation;
     }
+    float sum = 0.0f;
+    for (float weight : targetChannelWeights_) sum += weight;
+    const float mean = sum / LedConfig::barCount;
+    for (float& weight : targetChannelWeights_) weight /= mean;
+    ++redistributionCount_;
   }
-  return curvature * constrain(scale, 0.0f, 1.0f);
 }
 
 void AudioLevelMeterPattern::startDiagnostics() {
@@ -894,6 +957,75 @@ void AudioLevelMeterPattern::reportBandSummary(uint32_t elapsedMs) {
   Serial.println();
 }
 
+void AudioLevelMeterPattern::reportVisualSummary(uint32_t elapsedMs) {
+  uint32_t p50 = 0;
+  uint32_t p80 = 0;
+  uint32_t p95 = 0;
+  if (visualActiveFrames_ != 0) {
+    const uint32_t ranks[] = {
+        (visualActiveFrames_ + 1U) / 2U,
+        (visualActiveFrames_ * 80U + 99U) / 100U,
+        (visualActiveFrames_ * 95U + 99U) / 100U};
+    uint32_t cumulative = 0;
+    uint8_t rankIndex = 0;
+    for (uint16_t height = 0; height <= LedConfig::ledsPerBar; ++height) {
+      cumulative += visualHeightHistogram_[height];
+      while (rankIndex < 3U && cumulative >= ranks[rankIndex]) {
+        if (rankIndex == 0) p50 = height;
+        else if (rankIndex == 1) p80 = height;
+        else p95 = height;
+        ++rankIndex;
+      }
+      if (rankIndex == 3U) break;
+    }
+  }
+  const uint32_t meanHeight = visualActiveFrames_ == 0
+                                  ? 0
+                                  : static_cast<uint32_t>(
+                                        visualHeightSum_ / visualActiveFrames_);
+  const uint32_t fullPermille = visualActiveFrames_ == 0
+                                    ? 0
+                                    : static_cast<uint32_t>(
+                                          (static_cast<uint64_t>(
+                                               visualHeightHistogram_[LedConfig::ledsPerBar]) *
+                                           1000ULL) /
+                                          visualActiveFrames_);
+  char row[640];
+  const int written = snprintf(
+      row, sizeof(row),
+      "A0_VIS,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\n",
+      static_cast<unsigned long>(elapsedMs),
+      static_cast<unsigned long>(visualActiveFrames_),
+      static_cast<unsigned long>(visualExcludedFrames_),
+      static_cast<unsigned long>(meanHeight),
+      static_cast<unsigned long>(p50), static_cast<unsigned long>(p80),
+      static_cast<unsigned long>(p95), static_cast<unsigned long>(fullPermille),
+      static_cast<unsigned long>(trackReference_ + 0.5f),
+      static_cast<unsigned long>(appliedAttenuation_),
+      static_cast<unsigned long>(visualGain * 1000.0f + 0.5f),
+      static_cast<unsigned long>(visualGamma * 1000.0f + 0.5f),
+      static_cast<unsigned long>(targetBarHeights_[0] * 100.0f + 0.5f),
+      static_cast<unsigned long>(targetBarHeights_[1] * 100.0f + 0.5f),
+      static_cast<unsigned long>(targetBarHeights_[2] * 100.0f + 0.5f),
+      static_cast<unsigned long>(targetBarHeights_[3] * 100.0f + 0.5f),
+      static_cast<unsigned long>(targetBarHeights_[4] * 100.0f + 0.5f),
+      static_cast<unsigned long>(renderedBarHeights_[0] * 100.0f + 0.5f),
+      static_cast<unsigned long>(renderedBarHeights_[1] * 100.0f + 0.5f),
+      static_cast<unsigned long>(renderedBarHeights_[2] * 100.0f + 0.5f),
+      static_cast<unsigned long>(renderedBarHeights_[3] * 100.0f + 0.5f),
+      static_cast<unsigned long>(renderedBarHeights_[4] * 100.0f + 0.5f),
+      static_cast<unsigned long>(channelWeights_[0] * 1000.0f + 0.5f),
+      static_cast<unsigned long>(channelWeights_[1] * 1000.0f + 0.5f),
+      static_cast<unsigned long>(channelWeights_[2] * 1000.0f + 0.5f),
+      static_cast<unsigned long>(channelWeights_[3] * 1000.0f + 0.5f),
+      static_cast<unsigned long>(channelWeights_[4] * 1000.0f + 0.5f),
+      static_cast<unsigned long>(redistributionCount_));
+  if (written <= 0 || static_cast<size_t>(written) >= sizeof(row) ||
+      !writeDiagnosticLine(row)) {
+    ++diagnosticsDroppedRows_;
+  }
+}
+
 void AudioLevelMeterPattern::resetDiagnosticWindow(uint32_t nowMs) {
   diagnosticsWindowStartedMs_ = nowMs;
   diagnosticsAcquisitionStartSamples_ = acquisition_.totalSamples();
@@ -933,6 +1065,10 @@ void AudioLevelMeterPattern::resetDiagnosticWindow(uint32_t nowMs) {
   diagnosticsMissingEnvelopeWindows_ = 0;
   diagnosticsLastEnvelopeSequence_ = 0;
   diagnosticsHasEnvelopeSequence_ = false;
+  visualActiveFrames_ = 0;
+  visualExcludedFrames_ = 0;
+  visualHeightSum_ = 0;
+  for (uint16_t& value : visualHeightHistogram_) value = 0;
   bandWindowCount_ = 0;
   bandValidWindows_ = 0;
   bandRawGapCount_ = 0;
@@ -1028,7 +1164,14 @@ void AudioLevelMeterPattern::writeDiagnosticHeader() {
       "raw_320_640_x100,raw_640_1280_x100,noise_30_80_x100,"
       "noise_80_160_x100,noise_160_320_x100,noise_320_640_x100,"
       "noise_640_1280_x100,comp_30_80_x100,comp_80_160_x100,"
-      "comp_160_320_x100,comp_320_640_x100,comp_640_1280_x100\n";
+      "comp_160_320_x100,comp_320_640_x100,comp_640_1280_x100\n"
+      "A0_VIS_CSV,elapsed_ms,active_frames,excluded_frames,mean_height_x100,"
+      "p50_height,p80_height,p95_height,full_height_permille,track_reference,"
+      "actual_attenuation,effective_gain_x1000,gamma_x1000,target_bar0_x100,"
+      "target_bar1_x100,target_bar2_x100,target_bar3_x100,target_bar4_x100,"
+      "rendered_bar0_x100,rendered_bar1_x100,rendered_bar2_x100,"
+      "rendered_bar3_x100,rendered_bar4_x100,weight0_x1000,weight1_x1000,"
+      "weight2_x1000,weight3_x1000,weight4_x1000,redistribution_count\n";
   if (!diagnosticsHeaderPending_) return;
   const size_t length = strlen(header);
   if (diagnosticsHeaderOffset_ >= length) {
@@ -1225,6 +1368,7 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
     ++diagnosticsDroppedRows_;
   }
   if (bandAnalysisEnabled_) reportBandSummary(windowMs);
+  reportVisualSummary(windowMs);
   resetDiagnosticWindow(nowMs);
 }
 
@@ -1275,12 +1419,17 @@ CRGB AudioLevelMeterPattern::colorForHeight(uint16_t position) const {
 
 CRGB AudioLevelMeterPattern::paletteColor(uint16_t position) const {
   const uint16_t bounded = min<uint16_t>(LedConfig::ledsPerBar - 1U, position);
-  const uint32_t scaled = static_cast<uint32_t>(bounded) *
-                          (paletteStopCount - 1U) * 256U /
-                          (LedConfig::ledsPerBar - 1U);
-  const uint8_t stop = static_cast<uint8_t>(min<uint32_t>(
-      paletteStopCount - 2U, scaled / 256U));
-  const uint8_t fraction = static_cast<uint8_t>(scaled & 0xFFU);
+  const uint16_t percent = static_cast<uint16_t>(
+      static_cast<uint32_t>(bounded) * 100U /
+      (LedConfig::ledsPerBar - 1U));
+  uint8_t stop = 0;
+  while (stop + 1U < paletteStopCount - 1U &&
+         percent > paletteStopPositions[stop + 1U]) ++stop;
+  const uint8_t startPercent = paletteStopPositions[stop];
+  const uint8_t endPercent = paletteStopPositions[stop + 1U];
+  const uint8_t fraction = static_cast<uint8_t>(
+      (static_cast<uint16_t>(percent - startPercent) * 255U) /
+      (endPercent - startPercent));
   const CRGB& first = paletteStops[paletteIndex_ % paletteCount][stop];
   const CRGB& second = paletteStops[paletteIndex_ % paletteCount][stop + 1U];
   return CRGB(static_cast<uint8_t>(first.r +

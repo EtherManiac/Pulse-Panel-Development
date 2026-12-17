@@ -5,20 +5,22 @@ State:         src/patterns/audio_level_meter_pattern.h
 
 Renderer-only tunables are near the top of audio_level_meter_pattern.cpp:
 
-  visualGain                 2.0       normalized amplitude multiplier
-  visualGamma                1.0       response curve exponent
-  visualRiseTauSeconds       0.020     common-height rise time, seconds
+  visualGain                 1.0       normalized amplitude multiplier
+  visualGamma                0.85      mild compressive response curve
+  channelWeightVariation     0.30      bounded simulated-channel spread
+  channelWeightTransitionSeconds 0.250 weight transition time, seconds
+  transientThresholdPerSecond 0.45     positive envelope slope trigger
+  transientRefractoryUs      250000    minimum redistribution interval
+  visualRiseTauSeconds       0.025     per-bar attack time, seconds
   visualFallTauSeconds       0.100     common-height fall time, seconds
-  curvatureLimitLeds         12.0      maximum signed shape curvature, LEDs
-  derivativeTauSeconds       0.060     slope smoothing time, seconds
-  derivativeDeadbandPerSecond 0.15     slope ignored below this value
-  derivativeFullScalePerSecond 3.0     slope producing full curvature
+  derivativeTauSeconds       0.060     envelope-slope smoothing, seconds
 
 The source normalized audio path is unchanged. The renderer maps it to a
-common 0..60 LED height, then applies a bounded symmetric curvature. Positive
-normalized slope makes a center-high mountain; negative slope makes a
-center-low valley. Curvature is limited against the common height and the
-remaining headroom before individual bar heights are calculated.
+common 0..60 LED energy budget, then distributes that budget across five
+asymmetric simulated channels. Positive normalized transients select bounded
+random weight targets in the 0.70..1.30 range; weights are normalized to mean
+1.0 and transition over 250 ms. Height clipping redistributes excess to bars
+with remaining capacity, preserving the common mean whenever possible.
 
 Palette colors are selected in the App 1 pattern only. The eight approved
 five-stop palettes are stored in the same source file and interpolate by
@@ -26,5 +28,8 @@ absolute logical row 0..59. Palette selection occurs once on initial App 1
 entry and once per actual non-diagnostic track change. Pause/resume and
 diagnostic restarts do not select a new palette.
 
-No runtime tuning command was added. The existing A0 diagnostics and optional
-Stage 2D EQ commands remain separate from the normal renderer.
+The low-rate A0_VIS diagnostic record reports active/excluded frames,
+approximate P50/P80/P95 heights, full-height fraction, target/rendered bar
+heights, current weights and redistribution count. No runtime tuning command
+was added. The existing A0 diagnostics and optional Stage 2D EQ commands
+remain separate from the normal renderer.

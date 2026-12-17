@@ -34,6 +34,12 @@ constexpr char guitarHeroRatingTrack[] = "8503.mp3";
 constexpr char guitarHeroTakeMeOutPreviewTrack[] = "8600.mp3";
 constexpr char guitarHeroFreeBirdPreviewTrack[] = "8601.mp3";
 constexpr char fireworksEventTrack[] = "9005.mp3";
+// App 3 Event Only allocation: 7000-7049.
+constexpr char eventRandomizeOnCue[] = "7000.mp3";
+constexpr char eventRandomizeOffCue[] = "7001.mp3";
+constexpr char fireworksAnnouncementCue[] = "7010.mp3";
+constexpr char thunderstormAnnouncementCue[] = "7011.mp3";
+constexpr char thunderstormEventTrack[] = "7031.mp3";
 constexpr uint16_t simonSaysEntryTrackId = 9006;
 constexpr uint16_t simonSaysLifeLostTrackId = 8003;
 // Hidden App 4 calibration metronome. The corresponding 9007.mp3 must be

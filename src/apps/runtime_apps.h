@@ -6,6 +6,7 @@
 #include "patterns/legacy_bar_mix_pattern.h"
 #include "patterns/overlay_event_pattern.h"
 #include "patterns/fireworks_event.h"
+#include "patterns/thunderstorm_event.h"
 #include "patterns/tetris_idle.h"
 #include "patterns/guitar_hero_stage1.h"
 #include "playlists/playlist_player.h"
@@ -82,9 +83,8 @@ class PlaylistEventApp final : public App {
   uint32_t visualPatternStartedMs_ = 0;
 };
 
-// App 3: silent Tetris home screen with audio-synchronized Fireworks Show 9005
-// events. The former 20 standalone visual events remain archived in
-// patterns/event_pattern.*.
+// App 3: silent Tetris home screen with a bounded registry of standalone
+// events. Fireworks and Thunderstorm are the initial registered events.
 class EventOnlyApp final : public App {
  public:
   void begin(AppContext& context) override;
@@ -93,8 +93,35 @@ class EventOnlyApp final : public App {
 
  private:
   static constexpr uint32_t idleReturnDelayMs = 15000;
+  static constexpr uint8_t eventCount = 2;
+  enum class EventId : uint8_t { Fireworks = 0, Thunderstorm = 1, None = 255 };
+  struct EventDescriptor {
+    EventId id;
+    const char* name;
+    const char* announcement;
+    const char* soundtrack;
+  };
+
+  static const EventDescriptor& eventAt(uint8_t index);
+  void resetEventState();
+  void shuffleEvents();
+  EventId nextRandomEvent();
+  bool startEvent(AppContext& context, EventId id);
+  bool startSelectedEvent(AppContext& context);
+  bool announceSelection(AppContext& context);
+  void updateActiveEvent(AppContext& context);
+  void cancelActiveEvent(AppContext& context);
+  uint8_t eventIndex(EventId id) const;
+
   FireworksEvent fireworks_;
+  ThunderstormEvent thunderstorm_;
   TetrisIdleScreen tetrisIdle_;
+  EventId selectedEvent_ = EventId::Fireworks;
+  EventId activeEvent_ = EventId::None;
+  EventId lastRandomEvent_ = EventId::None;
+  uint8_t shuffleOrder_[eventCount] = {};
+  uint8_t shuffleIndex_ = eventCount;
+  bool randomizationEnabled_ = false;
   uint32_t lastAcceptedInputMs_ = 0;
   bool idleStandby_ = false;
 };
