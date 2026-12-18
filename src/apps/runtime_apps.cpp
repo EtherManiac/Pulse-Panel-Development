@@ -1,6 +1,7 @@
 #include "apps/runtime_apps.h"
 
 #include <Arduino.h>
+#include <new>
 
 #include "config/audio_config.h"
 #include "config/led_config.h"
@@ -465,6 +466,10 @@ const EventOnlyApp::EventDescriptor& EventOnlyApp::eventAt(uint8_t index) {
       {EventId::Glitch, "Glitch", AudioConfig::glitchAnnouncementCue,
        AudioConfig::glitchEventTrack, AudioConfig::glitchVolumeOffsetUnits,
        ArcadeEvents::glitch},
+      {EventId::Pinball, "Pinball", AudioConfig::pinballAnnouncementCue,
+       AudioConfig::pinballEventTrack, AudioConfig::pinballVolumeOffsetUnits, nullptr},
+      {EventId::Ripple, "Ripple", AudioConfig::rippleAnnouncementCue,
+       nullptr, AudioConfig::rippleVolumeOffsetUnits, nullptr},
   };
   return events[index < eventCount ? index : 0];
 }
@@ -507,12 +512,29 @@ EventOnlyApp::EventId EventOnlyApp::nextRandomEvent() {
   return eventAt(shuffleOrder_[shuffleIndex_++]).id;
 }
 
+uint8_t EventOnlyApp::nextBar() {
+  // The single Event button cycles the five origins from left to right.
+  const uint8_t bar = nextBar_;
+  nextBar_ = (nextBar_ + 1) % LedConfig::barCount;
+  return bar;
+}
+
+void EventOnlyApp::prepareNextDrop(AudioPlayer& audio) {
+  static_assert(sizeof(AudioConfig::rippleSamples) / sizeof(AudioConfig::rippleSamples[0])
+                == LedConfig::barCount, "One drop per bar");
+  auto& session = interactive_.ripple;
+  if (session.prepared >= LedConfig::barCount) return;
+  const uint8_t i = session.prepared++;
+  audio.prepareSample(session.drops[i], AudioConfig::rippleSamples[i]);
+}
+
 bool EventOnlyApp::startEvent(AppContext& context, EventId id) {
   if (id == EventId::None || activeEvent_ != EventId::None) return false;
   const EventDescriptor& descriptor = eventAt(eventIndex(id));
   context.audio.stop();
   context.panel.clear();
-  const bool audioStarted = context.audio.play(descriptor.soundtrack);
+  if (id == EventId::Pinball) interactive_.ripple.~RippleSession();
+  const bool audioStarted = descriptor.soundtrack && context.audio.play(descriptor.soundtrack);
   // The VS1053 driver has opened the SD file and fed its initial buffer.
   // This is the closest available timestamp to the start of decoding.
   const uint32_t playbackStartMs = audioStarted ? millis() : context.nowMs;
@@ -521,6 +543,22 @@ bool EventOnlyApp::startEvent(AppContext& context, EventId id) {
     fireworks_.trigger(context.nowMs, audioStarted);
   } else if (id == EventId::Thunderstorm) {
     thunderstorm_.trigger(playbackStartMs, audioStarted);
+  } else if (id == EventId::Pinball) {
+    timedEventStartedMs_ = playbackStartMs;
+    nextBar_ = 0;
+    new (&interactive_.pinball) Interactive::PinballEvent;
+    interactive_.pinball.begin(nextBar());
+  } else if (id == EventId::Ripple) {
+    RippleSession& session = interactive_.ripple;
+    session.waves.begin(context.nowMs);
+    session.waves.press(context.nowMs);
+    session.waves.update(context.panel, context.nowMs);
+    // Normally all five handles were prepared during idle frames. Cover
+    // a trigger immediately after Pinball before entering active playback.
+    if (session.prepared < LedConfig::barCount) {
+      context.panel.showIfDirty();
+      while (session.prepared < LedConfig::barCount) prepareNextDrop(context.audio);
+    }
   } else if (descriptor.renderTimed) {
     timedEventStartedMs_ = playbackStartMs;
   }
@@ -530,7 +568,8 @@ bool EventOnlyApp::startEvent(AppContext& context, EventId id) {
   idleStandby_ = true;
   Serial.print(F("Event started: "));
   Serial.print(descriptor.name);
-  Serial.println(audioStarted ? F(" (audio ok)") : F(" (audio unavailable)"));
+  if (id == EventId::Ripple) Serial.println(F(" (interactive drops)"));
+  else Serial.println(audioStarted ? F(" (audio ok)") : F(" (audio unavailable)"));
   return true;
 }
 
@@ -564,11 +603,27 @@ void EventOnlyApp::applyEventVolume(AppContext& context, EventId id) {
                           static_cast<uint8_t>(adjusted));
 }
 
-void EventOnlyApp::updateActiveEvent(AppContext& context) {
+void EventOnlyApp::updateActiveEvent(AppContext& context, bool eventPressed) {
   bool complete = false;
   if (activeEvent_ == EventId::Fireworks) {
+    if (eventPressed && fireworks_.spawnOverlay(context.nowMs)) {
+      Serial.println(F("Silent overlay firework spawned"));
+    } else if (eventPressed) {
+      Serial.println(F("Active event retrigger ignored"));
+    }
     complete = fireworks_.update(context.panel, context.nowMs,
                                  context.audio.isPlaying());
+  } else if (activeEvent_ == EventId::Pinball) {
+    applyEventVolume(context, activeEvent_);
+    complete = interactive_.pinball.update(context.panel, context.nowMs - timedEventStartedMs_,
+                                            eventPressed ? nextBar() : -1);
+    if (!complete) context.audio.update();
+  } else if (activeEvent_ == EventId::Ripple) {
+    auto& waves = interactive_.ripple.waves;
+    if (eventPressed) waves.press(context.nowMs);
+    if (AudioConfig::rippleVolumeOffsetUnits) applyEventVolume(context, activeEvent_);
+    complete = waves.update(context.panel, context.nowMs);
+    if (!complete) context.audio.update();
   } else if (activeEvent_ == EventId::Thunderstorm) {
     // FullSystem reapplies the physical knob setting when it changes. Keep
     // this event-specific offset active for the remainder of the soundtrack.
@@ -586,9 +641,9 @@ void EventOnlyApp::updateActiveEvent(AppContext& context) {
     if (!complete) context.audio.update();
   }
   if (complete) {
-    activeEvent_ = EventId::None;
     restoreNormalVolume(context);
     context.audio.stop();
+    releaseEvent();
     // The post-event standby timeout begins when the event actually ends,
     // not when Event was pressed. This keeps the panel dark for the full
     // configured interval after the final visual/audio content.
@@ -597,12 +652,26 @@ void EventOnlyApp::updateActiveEvent(AppContext& context) {
   }
 }
 
+void EventOnlyApp::showEventFrame(AppContext& context) {
+  context.panel.showIfDirty();
+  // Spread SD directory reads over idle frames, outside event playback.
+  if (activeEvent_ == EventId::None) prepareNextDrop(context.audio);
+  if (activeEvent_ != EventId::Ripple) return;
+  const int8_t sample = interactive_.ripple.waves.takeSample(context.nowMs);
+  if (sample >= 0) context.audio.playSample(interactive_.ripple.drops[sample]);
+}
+
+void EventOnlyApp::releaseEvent() {
+  if (activeEvent_ == EventId::Pinball) new (&interactive_.ripple) RippleSession;
+  activeEvent_ = EventId::None;
+}
+
 void EventOnlyApp::cancelActiveEvent(AppContext& context) {
   fireworks_.cancel();
   thunderstorm_.cancel();
-  activeEvent_ = EventId::None;
   restoreNormalVolume(context);
   context.audio.stop();
+  releaseEvent();
   context.panel.clear();
 }
 
@@ -613,6 +682,7 @@ void EventOnlyApp::begin(AppContext& context) {
   fireworks_.begin(context.panel);
   thunderstorm_.begin(context.panel);
   resetEventState();
+  new (&interactive_.ripple) RippleSession;
   tetrisIdle_.begin(context.panel, context.nowMs);
   lastAcceptedInputMs_ = context.nowMs;
   idleStandby_ = false;
@@ -659,16 +729,14 @@ void EventOnlyApp::update(AppContext& context) {
       return;
     }
 
-    if (context.buttons.changed(ControlButton::Event) &&
-        context.buttons.pressed(ControlButton::Event)) {
-      if (activeEvent_ == EventId::Fireworks && fireworks_.spawnOverlay(context.nowMs)) {
-        Serial.println(F("Silent overlay firework spawned"));
-      } else {
-        Serial.println(F("Active event retrigger ignored"));
-      }
+    const bool eventPressed = context.buttons.changed(ControlButton::Event) &&
+                              context.buttons.pressed(ControlButton::Event);
+    if (eventPressed && activeEvent_ != EventId::Fireworks &&
+        activeEvent_ != EventId::Pinball && activeEvent_ != EventId::Ripple) {
+      Serial.println(F("Active event retrigger ignored"));
     }
-    updateActiveEvent(context);
-    context.panel.showIfDirty();
+    updateActiveEvent(context, eventPressed);
+    showEventFrame(context);
     return;
   }
 
@@ -719,11 +787,12 @@ void EventOnlyApp::update(AppContext& context) {
       tetrisIdle_.update(context.panel, context.nowMs);
     }
   }
-  context.panel.showIfDirty();
+  showEventFrame(context);
 }
 
 void EventOnlyApp::stop(AppContext& context) {
   cancelActiveEvent(context);
+  interactive_.ripple.~RippleSession();
   tetrisIdle_.stop(context.panel);
   idleStandby_ = true;
   stopCommon(context);

@@ -101,18 +101,55 @@ bool AudioPlayer::begin(bool initializeStorage) {
 
 bool AudioPlayer::play(const char* filename) {
   if (!initialized_) return false;
-  if (player_.playingMusic || player_.paused()) player_.stopPlaying();
+  stop();
   return player_.startPlayingFile(filename);
 }
 
+void AudioPlayer::prepareSample(Sample& sample, const char* filename) {
+  if (!initialized_) return;
+  sample.file = SD.open(filename);
+  if (sample.file) sample.offset = player_.mp3_ID3Jumper(sample.file);
+}
+
+void AudioPlayer::playSample(Sample& sample) {
+  if (!initialized_) return;
+  stop();
+  if (!sample.file || !sample.file.seek(sample.offset)) return;
+  // Same decoder reset and resync as startPlayingFile, without its DREQ
+  // wait or blocking initial fill. Never give FilePlayer ownership of
+  // these handles as stopPlaying and EOF close its currentTrack.
+  player_.sciWrite(VS1053_REG_MODE, VS1053_MODE_SM_LINE1 |
+                   VS1053_MODE_SM_SDINEW | VS1053_MODE_SM_LAYER12);
+  player_.sciWrite(VS1053_REG_WRAMADDR, 0x1e29);
+  player_.sciWrite(VS1053_REG_WRAM, 0);
+  player_.sciWrite(VS1053_REG_DECODETIME, 0);
+  player_.sciWrite(VS1053_REG_DECODETIME, 0);
+  sample_ = &sample;
+  update();
+}
+
 void AudioPlayer::update() {
+  if (sample_) {
+    uint8_t data[VS1053_DATABUFFERLEN];
+    // Up to 1024 bytes per service pass. Yield immediately if DREQ is low.
+    for (uint8_t i = 0; i < 32 && player_.readyForData(); ++i) {
+      const int count = sample_->file.read(data, sizeof(data));
+      if (count <= 0) {
+        sample_ = nullptr;
+        break;
+      }
+      player_.playData(data, count);
+    }
+    return;
+  }
   // Playback remains cooperative so LED and control updates can run too.
   if (initialized_ && player_.playingMusic && player_.readyForData()) {
     player_.feedBuffer();
   }
 }
 void AudioPlayer::stop() {
-  if (initialized_ && (player_.playingMusic || player_.paused())) {
+  if (initialized_ && (sample_ || player_.playingMusic || player_.paused())) {
+    sample_ = nullptr;
     player_.stopPlaying();
   }
 }
@@ -127,7 +164,9 @@ void AudioPlayer::togglePause() {
 void AudioPlayer::setVolume(uint8_t left, uint8_t right) {
   if (initialized_) player_.setVolume(left, right);
 }
-bool AudioPlayer::isPlaying() const { return initialized_ && player_.playingMusic; }
+bool AudioPlayer::isPlaying() const {
+  return initialized_ && (sample_ || player_.playingMusic);
+}
 bool AudioPlayer::isPaused() { return initialized_ && player_.paused(); }
 uint16_t AudioPlayer::playbackSeconds() {
   if (!initialized_ || (!player_.playingMusic && !player_.paused())) return 0;

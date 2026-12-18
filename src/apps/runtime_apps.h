@@ -6,6 +6,7 @@
 #include "patterns/legacy_bar_mix_pattern.h"
 #include "patterns/overlay_event_pattern.h"
 #include "patterns/fireworks_event.h"
+#include "patterns/interactive_events.h"
 #include "patterns/thunderstorm_event.h"
 #include "patterns/tetris_idle.h"
 #include "patterns/guitar_hero_stage1.h"
@@ -93,10 +94,10 @@ class EventOnlyApp final : public App {
 
  private:
   static constexpr uint32_t idleReturnDelayMs = 30000;
-  static constexpr uint8_t eventCount = 6;
+  static constexpr uint8_t eventCount = 8;
   enum class EventId : uint8_t {
     Fireworks = 0, Thunderstorm = 1, BlackHole = 2, Supernova = 3,
-    Jackpot = 4, Glitch = 5, None = 255
+    Jackpot = 4, Glitch = 5, Pinball = 6, Ripple = 7, None = 255
   };
   struct EventDescriptor {
     EventId id;
@@ -115,7 +116,11 @@ class EventOnlyApp final : public App {
   bool startEvent(AppContext& context, EventId id);
   bool startSelectedEvent(AppContext& context);
   bool announceSelection(AppContext& context);
-  void updateActiveEvent(AppContext& context);
+  void updateActiveEvent(AppContext& context, bool eventPressed);
+  void showEventFrame(AppContext& context);
+  void prepareNextDrop(AudioPlayer& audio);
+  void releaseEvent();
+  uint8_t nextBar();
   void cancelActiveEvent(AppContext& context);
   void restoreNormalVolume(AppContext& context);
   void applyEventVolume(AppContext& context, EventId id);
@@ -133,6 +138,23 @@ class EventOnlyApp final : public App {
   bool randomizationEnabled_ = false;
   uint32_t lastAcceptedInputMs_ = 0;
   bool idleStandby_ = false;
+  struct RippleSession {
+    Interactive::RippleEvent waves;
+    AudioPlayer::Sample drops[LedConfig::barCount];
+    uint8_t prepared = 0;
+    ~RippleSession() {
+      for (auto& drop : drops) drop.file.close();
+    }
+  };
+  // Keep the sample bank ready between presses. Pinball temporarily
+  // borrows the same storage for its ball and impact pools.
+  union InteractiveStorage {
+    Interactive::PinballEvent pinball;
+    RippleSession ripple;
+    InteractiveStorage() {}
+    ~InteractiveStorage() {}
+  } interactive_;
+  uint8_t nextBar_ = 0;
 };
 
 // App 4: Guitar Hero. This is the terminal mode in the app cycle, but it still

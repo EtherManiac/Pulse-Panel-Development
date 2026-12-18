@@ -48,11 +48,18 @@ constexpr char jackpotAnnouncementCue[] = "7015.mp3";
 constexpr char jackpotEventTrack[] = "7035.mp3";
 constexpr char glitchAnnouncementCue[] = "7018.mp3";
 constexpr char glitchEventTrack[] = "7038.mp3";
+constexpr char pinballAnnouncementCue[] = "7020.mp3";
+constexpr char pinballEventTrack[] = "7040.mp3";  // 10.520 s reference edit
+constexpr char rippleAnnouncementCue[] = "7021.mp3";
+constexpr char rippleSamples[][9] = {
+    "7041.mp3", "7042.mp3", "7043.mp3", "7044.mp3", "7045.mp3"};
 // Soundtrack-only offsets in VS1053 attenuation units (negative boosts).
 constexpr int8_t blackHoleVolumeOffsetUnits = 0;
 constexpr int8_t supernovaVolumeOffsetUnits = 0;
 constexpr int8_t jackpotVolumeOffsetUnits = 0;
 constexpr int8_t glitchVolumeOffsetUnits = 0;
+constexpr int8_t pinballVolumeOffsetUnits = -12;  // +6 dB
+constexpr int8_t rippleVolumeOffsetUnits = 0;
 // VS1053 attenuation units are 0.5 dB each. This is a +6 dB soundtrack-only
 // boost for Thunderstorm, represented as -12 attenuation units.
 constexpr int8_t thunderstormVolumeBoostDb = 6;
