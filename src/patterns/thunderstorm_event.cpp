@@ -3,21 +3,98 @@
 #include "config/led_config.h"
 
 namespace {
-constexpr ThunderstormEvent::Cue cues[] = {
-    {250, 55, 500, 0, 70, 0},
-    {1450, 70, 500, 1, 220, 2},
-    {2350, 110, 900, 2, 255, 1},
-    {2900, 65, 500, 1, 205, 3},
-    {3400, 70, 550, 1, 180, 0},
-    {3750, 55, 450, 1, 160, 4},
-    {4350, 100, 850, 2, 140, 2},
-    {5250, 60, 600, 0, 95, 4},
-    {7550, 55, 550, 0, 90, 1},
-    {9500, 90, 800, 2, 150, 3},
-    {11850, 115, 950, 1, 255, 2},
-    {12350, 75, 650, 1, 190, 0},
+// Bars are numbered 1..5 from the left. Endpoints are inclusive percentages
+// measured down from the top. LedPanel handles the wiring reversal.
+struct Segment {
+  uint8_t bar;
+  uint8_t top;
+  uint8_t bottom;
+  bool branch;
 };
-constexpr uint8_t cueCount = sizeof(cues) / sizeof(cues[0]);
+
+constexpr Segment boltA[] = {
+    {4, 0, 28, false}, {3, 25, 55, false}, {2, 52, 78, false},
+    {3, 75, 100, false}, {5, 20, 38, true}};
+constexpr Segment boltB[] = {
+    {2, 0, 25, false}, {3, 22, 52, false}, {2, 49, 85, false}};
+constexpr Segment boltC[] = {
+    {5, 0, 32, false}, {4, 29, 58, false}, {3, 55, 90, false}};
+constexpr Segment boltD[] = {
+    {3, 0, 22, false}, {2, 19, 47, false}, {3, 44, 70, false}};
+
+struct Strike {
+  uint16_t startMs;
+  uint16_t fadeMs;
+  uint16_t endMs;
+  uint8_t brightnessPercent;
+  CRGB core;
+  const Segment* mask;
+  uint8_t count;
+};
+
+// Absolute playback times already include the intended lead over thunder.
+// Thunder onsets (1730, 2590, 3000, 11770 ms) have no visual triggers.
+constexpr Strike strikes[] = {
+    {930, 1180, 1380, 100, CRGB(255, 255, 255), boltA, sizeof(boltA) / sizeof(Segment)},
+    {1990, 2070, 2240, 85, CRGB(225, 240, 255), boltB, sizeof(boltB) / sizeof(Segment)},
+    {2400, 2480, 2650, 85, CRGB(225, 240, 255), boltC, sizeof(boltC) / sizeof(Segment)},
+    {10970, 11070, 11320, 60, CRGB(155, 200, 255), boltD, sizeof(boltD) / sizeof(Segment)},
+};
+constexpr uint16_t skyFadeStartMs = 1010;
+constexpr uint16_t skyFadeEndMs = 1100;
+constexpr CRGB skyColor(225, 240, 255);
+constexpr CRGB branchColor(200, 228, 255);
+constexpr CRGB afterglow(70, 130, 255);
+
+constexpr uint16_t logicalRow(uint8_t percentDown) {
+  constexpr uint16_t top = LedConfig::ledsPerBar - 1U;
+  return top - (top * percentDown + 50U) / 100U;
+}
+
+CRGB atBrightness(CRGB color, uint8_t percent) {
+  const uint16_t peak = ThunderstormConfig::maximumFlashBrightness;
+  color.nscale8_video((peak * percent + 50U) / 100U);
+  return color;
+}
+
+void renderLightning(LedPanel& panel, int32_t timeMs) {
+  for (const Strike& strike : strikes) {
+    if (timeMs < strike.startMs || timeMs >= strike.endMs) continue;
+
+    if (strike.mask == boltA && timeMs < skyFadeEndMs) {
+      const uint8_t opacity = timeMs <= skyFadeStartMs ? 255U :
+          (skyFadeEndMs - timeMs) * 255U / (skyFadeEndMs - skyFadeStartMs);
+      const CRGB sky = atBrightness(skyColor, 100);
+      for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
+        for (uint16_t row = 0; row < LedConfig::ledsPerBar; ++row) {
+          const CRGB rain = panel.barPixel(bar, row);
+          panel.setBarPixel(bar, row, CRGB::blend(rain, sky, opacity));
+        }
+      }
+    }
+
+    // Every segment shares one fade. Cool the bolt during the first half
+    // while blending the entire silhouette back into the live rain.
+    const uint8_t fade = timeMs <= strike.fadeMs ? 0U :
+        (timeMs - strike.fadeMs) * 255U / (strike.endMs - strike.fadeMs);
+    const uint8_t tint = fade < 128U ? fade * 2U : 255U;
+    const CRGB core = atBrightness(CRGB::blend(strike.core, afterglow, tint),
+                                   strike.brightnessPercent);
+    const CRGB branch = atBrightness(CRGB::blend(branchColor, afterglow, tint), 85);
+    for (uint8_t i = 0; i < strike.count; ++i) {
+      const Segment& segment = strike.mask[i];
+      const uint8_t bar = segment.bar - 1U;
+      const uint16_t top = logicalRow(segment.top);
+      const CRGB& color = segment.branch ? branch : core;
+      for (uint16_t row = logicalRow(segment.bottom); row <= top; ++row) {
+        // Maximum blending keeps the dimmer branch inside the bright sky.
+        panel.blendBarPixelByMaximum(bar, row,
+            CRGB::blend(color, panel.barPixel(bar, row), fade));
+      }
+    }
+    return;
+  }
+}
 
 uint8_t scale(uint8_t value, uint16_t numerator, uint16_t denominator) {
   return static_cast<uint8_t>(static_cast<uint16_t>(value) * numerator /
@@ -44,7 +121,7 @@ void ThunderstormEvent::cancel() {
 
 uint32_t ThunderstormEvent::elapsedMs(uint32_t nowMs) const {
   int32_t adjusted = static_cast<int32_t>(nowMs - startedMs_);
-  adjusted += globalTimingOffsetMs;
+  adjusted += ThunderstormConfig::globalTimingOffsetMs;
   return adjusted <= 0 ? 0U : static_cast<uint32_t>(adjusted);
 }
 
@@ -61,14 +138,9 @@ bool ThunderstormEvent::update(LedPanel& panel, uint32_t nowMs,
 
   panel.clear();
   renderAmbient(panel, nowMs, elapsed);
-  for (uint8_t index = 0; index < cueCount; ++index) {
-    if (elapsed < cues[index].timeMs) continue;
-    const uint32_t age = elapsed - cues[index].timeMs;
-    if (age <= static_cast<uint32_t>(cues[index].durationMs) +
-                    cues[index].afterglowMs) {
-      renderCue(panel, cues[index], age);
-    }
-  }
+  const int32_t lightningMs = static_cast<int32_t>(elapsed) +
+                              ThunderstormConfig::lightningTimingOffsetMs;
+  renderLightning(panel, lightningMs);
   if (elapsed > 13200U) {
     const uint16_t remaining = static_cast<uint16_t>(totalDurationMs - elapsed);
     const uint8_t fade = static_cast<uint8_t>(remaining * 255U /
@@ -100,89 +172,6 @@ void ThunderstormEvent::renderAmbient(LedPanel& panel, uint32_t nowMs,
       CRGB color(3U + brightness / 3U, 6U + brightness / 2U,
                  18U + brightness);
       panel.setBarPixel(bar, row, color);
-    }
-  }
-}
-
-void ThunderstormEvent::renderCue(LedPanel& panel, const Cue& cue,
-                                  uint32_t age) {
-  const uint32_t flash = cue.durationMs;
-  uint16_t envelope = age < flash
-                          ? static_cast<uint16_t>(age * 1000U / flash)
-                          : static_cast<uint16_t>(1000U -
-                              (age - flash) * 1000U /
-                              max<uint16_t>(1U, cue.afterglowMs));
-  envelope = min<uint16_t>(1000U, envelope);
-  const uint8_t brightness = scale(
-      min<uint16_t>(maximumFlashBrightness,
-                    static_cast<uint16_t>(cue.intensity)), envelope, 1000U);
-  if (brightness == 0) return;
-  const uint8_t row = static_cast<uint8_t>(35U +
-      (hash(cue.timeMs * 31U) % 20U));
-  const CRGB color = cue.style == 1 ? CRGB(215, 235, 255)
-                                    : cue.style == 2 ? CRGB(205, 220, 255)
-                                                     : CRGB(150, 175, 235);
-  if (cue.style == 0) drawGlow(panel, cue.centerBar, row, 9, color, brightness);
-  else if (cue.style == 1) drawBolt(panel, cue.centerBar, row, brightness,
-                                    cue.timeMs * 977U);
-  else drawSheet(panel, cue.centerBar, row, brightness, cue.timeMs * 977U);
-}
-
-void ThunderstormEvent::drawGlow(LedPanel& panel, int8_t centerBar,
-                                 uint8_t centerRow, uint8_t radius,
-                                 const CRGB& color, uint8_t brightness) {
-  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-    const uint8_t distance = static_cast<uint8_t>(abs(centerBar - bar));
-    if (distance > 2) continue;
-    for (int16_t row = centerRow - radius; row <= centerRow + radius; ++row) {
-      if (row < 0 || row >= LedConfig::ledsPerBar) continue;
-      const uint8_t vertical = static_cast<uint8_t>(
-          max<int16_t>(0, radius - abs(row - centerRow)) * 255 / radius);
-      CRGB scaledColor = color;
-      scaledColor.nscale8_video(scale(brightness, vertical, 255U) /
-                                (distance + 1U));
-      panel.blendBarPixelByMaximum(bar, static_cast<uint16_t>(row), scaledColor);
-    }
-  }
-}
-
-void ThunderstormEvent::drawBolt(LedPanel& panel, int8_t centerBar,
-                                 uint8_t row, uint8_t brightness,
-                                 uint32_t seed) {
-  CRGB color(220, 240, 255);
-  color.nscale8_video(brightness);
-  int8_t bar = centerBar;
-  int16_t position = row;
-  for (uint8_t segment = 0; segment < 9; ++segment) {
-    if (bar >= 0 && bar < LedConfig::barCount && position >= 0 &&
-        position < LedConfig::ledsPerBar) {
-      panel.blendBarPixelByMaximum(static_cast<uint8_t>(bar),
-                                   static_cast<uint16_t>(position), color);
-      if (position > 0) panel.blendBarPixelByMaximum(
-          static_cast<uint8_t>(bar), static_cast<uint16_t>(position - 1), color);
-    }
-    position -= 3 + static_cast<int16_t>(hash(seed + segment) % 5U);
-    const int8_t direction = (hash(seed + segment * 13U) & 1U) ? 1 : -1;
-    bar = static_cast<int8_t>(constrain(bar + direction, 0,
-                                        LedConfig::barCount - 1));
-  }
-}
-
-void ThunderstormEvent::drawSheet(LedPanel& panel, int8_t centerBar,
-                                  uint8_t row, uint8_t brightness,
-                                  uint32_t seed) {
-  CRGB color(190, 215, 255);
-  color.nscale8_video(brightness);
-  for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
-    const uint8_t distance = static_cast<uint8_t>(abs(centerBar - bar));
-    const uint8_t barBrightness = static_cast<uint8_t>(
-        brightness / (1U + distance) + (hash(seed + bar) & 0x1FU));
-    color.nscale8_video(barBrightness);
-    for (uint16_t position = 18; position < LedConfig::ledsPerBar;
-         ++position) {
-      if ((hash(seed + bar * 97U + position * 11U) & 0x07U) < 5U) {
-        panel.blendBarPixelByMaximum(bar, position, color);
-      }
     }
   }
 }

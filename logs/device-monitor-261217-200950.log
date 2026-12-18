@@ -1,0 +1,23 @@
+Initializing VS1053...
+VS1053 ready
+Initializing SD card...
+SD card ready
+Audio hardware ready
+Starting app 1/5: Equalizer + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Commands: t = A0 test; e = A0 EQ test + trace; x/off = stop; r = restart; gh dev on/off/status; a0 diag on/off/reset/status; a0 env trace on/off/status; a0 eq on/off/status; a0 eq trace on/off/status.
+A0_ACQ_STOP
+Switching to app 2/5: Playlist + Event
+Playlist visual: 06 Color Flow
+Switching to app 3/5: Event Only
+Event Mode: Tetris idle home ready; Fireworks selected; randomization off
+Event selected: Thunderstorm
+Event started: Thunderstorm (audio ok)
+Active event retrigger ignored
+Active event retrigger ignored
+Active event retrigger ignored
+Active event retrigger ignored
+Event complete
+Event started: Thunderstorm (audio ok)
+Event complete
+Event Mode: Tetris idle home resumed

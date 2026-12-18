@@ -6,6 +6,8 @@
 #include "config/led_config.h"
 #include "config/pin_config.h"
 #include "playlists/audio_meter_playlist.h"
+#include "patterns/arcade_events.h"
+#include "patterns/cosmic_events.h"
 #include "patterns/free_bird_easy_5lane_chart.h"
 
 namespace {
@@ -446,10 +448,23 @@ void PlaylistEventApp::stop(AppContext& context) {
 const EventOnlyApp::EventDescriptor& EventOnlyApp::eventAt(uint8_t index) {
   static const EventDescriptor events[eventCount] = {
       {EventId::Fireworks, "Fireworks", AudioConfig::fireworksAnnouncementCue,
-       AudioConfig::fireworksEventTrack},
+       AudioConfig::fireworksEventTrack, 0, nullptr},
       {EventId::Thunderstorm, "Thunderstorm",
        AudioConfig::thunderstormAnnouncementCue,
-       AudioConfig::thunderstormEventTrack},
+       AudioConfig::thunderstormEventTrack,
+       AudioConfig::thunderstormVolumeOffsetUnits, nullptr},
+      {EventId::BlackHole, "Black Hole", AudioConfig::blackHoleAnnouncementCue,
+       AudioConfig::blackHoleEventTrack, AudioConfig::blackHoleVolumeOffsetUnits,
+       CosmicEvents::blackHole},
+      {EventId::Supernova, "Supernova", AudioConfig::supernovaAnnouncementCue,
+       AudioConfig::supernovaEventTrack, AudioConfig::supernovaVolumeOffsetUnits,
+       CosmicEvents::supernova},
+      {EventId::Jackpot, "Jackpot", AudioConfig::jackpotAnnouncementCue,
+       AudioConfig::jackpotEventTrack, AudioConfig::jackpotVolumeOffsetUnits,
+       ArcadeEvents::jackpot},
+      {EventId::Glitch, "Glitch", AudioConfig::glitchAnnouncementCue,
+       AudioConfig::glitchEventTrack, AudioConfig::glitchVolumeOffsetUnits,
+       ArcadeEvents::glitch},
   };
   return events[index < eventCount ? index : 0];
 }
@@ -498,10 +513,16 @@ bool EventOnlyApp::startEvent(AppContext& context, EventId id) {
   context.audio.stop();
   context.panel.clear();
   const bool audioStarted = context.audio.play(descriptor.soundtrack);
+  // The VS1053 driver has opened the SD file and fed its initial buffer.
+  // This is the closest available timestamp to the start of decoding.
+  const uint32_t playbackStartMs = audioStarted ? millis() : context.nowMs;
+  applyEventVolume(context, id);
   if (id == EventId::Fireworks) {
     fireworks_.trigger(context.nowMs, audioStarted);
   } else if (id == EventId::Thunderstorm) {
-    thunderstorm_.trigger(context.nowMs, audioStarted);
+    thunderstorm_.trigger(playbackStartMs, audioStarted);
+  } else if (descriptor.renderTimed) {
+    timedEventStartedMs_ = playbackStartMs;
   }
   activeEvent_ = id;
   selectedEvent_ = id;
@@ -528,18 +549,50 @@ bool EventOnlyApp::announceSelection(AppContext& context) {
   return started;
 }
 
+void EventOnlyApp::restoreNormalVolume(AppContext& context) {
+  const uint8_t attenuation = context.audioState.appliedAttenuation;
+  context.audio.setVolume(attenuation, attenuation);
+}
+
+void EventOnlyApp::applyEventVolume(AppContext& context, EventId id) {
+  const EventDescriptor& descriptor = eventAt(eventIndex(id));
+  const int16_t adjusted = constrain(
+      static_cast<int16_t>(context.audioState.appliedAttenuation) +
+          descriptor.volumeOffsetUnits,
+      0, 80);
+  context.audio.setVolume(static_cast<uint8_t>(adjusted),
+                          static_cast<uint8_t>(adjusted));
+}
+
 void EventOnlyApp::updateActiveEvent(AppContext& context) {
   bool complete = false;
   if (activeEvent_ == EventId::Fireworks) {
     complete = fireworks_.update(context.panel, context.nowMs,
                                  context.audio.isPlaying());
   } else if (activeEvent_ == EventId::Thunderstorm) {
+    // FullSystem reapplies the physical knob setting when it changes. Keep
+    // this event-specific offset active for the remainder of the soundtrack.
+    applyEventVolume(context, activeEvent_);
     complete = thunderstorm_.update(context.panel, context.nowMs,
                                     context.audio.isPlaying());
+  } else {
+    const EventDescriptor& event = eventAt(eventIndex(activeEvent_));
+    if (event.volumeOffsetUnits != 0) {
+      applyEventVolume(context, activeEvent_);
+    }
+    complete = !event.renderTimed ||
+               event.renderTimed(context.panel, context.nowMs - timedEventStartedMs_);
+    // Top up the decoder between rendering and the 300-LED transmission.
+    if (!complete) context.audio.update();
   }
   if (complete) {
     activeEvent_ = EventId::None;
+    restoreNormalVolume(context);
     context.audio.stop();
+    // The post-event standby timeout begins when the event actually ends,
+    // not when Event was pressed. This keeps the panel dark for the full
+    // configured interval after the final visual/audio content.
+    lastAcceptedInputMs_ = context.nowMs;
     Serial.println(F("Event complete"));
   }
 }
@@ -548,6 +601,7 @@ void EventOnlyApp::cancelActiveEvent(AppContext& context) {
   fireworks_.cancel();
   thunderstorm_.cancel();
   activeEvent_ = EventId::None;
+  restoreNormalVolume(context);
   context.audio.stop();
   context.panel.clear();
 }
@@ -568,6 +622,43 @@ void EventOnlyApp::begin(AppContext& context) {
 
 void EventOnlyApp::update(AppContext& context) {
   if (activeEvent_ != EventId::None) {
+    const bool previousPressed =
+        context.buttons.changed(ControlButton::Previous) &&
+        context.buttons.pressed(ControlButton::Previous);
+    const bool nextPressed = context.buttons.changed(ControlButton::Next) &&
+                             context.buttons.pressed(ControlButton::Next);
+    const bool pausePressed =
+        context.buttons.changed(ControlButton::PausePlay) &&
+        context.buttons.pressed(ControlButton::PausePlay);
+
+    // Menu navigation takes priority over the running event. The event is
+    // cancelled first so its soundtrack cannot overlap the menu callout.
+    if (previousPressed || nextPressed || pausePressed) {
+      cancelActiveEvent(context);
+      lastAcceptedInputMs_ = context.nowMs;
+      if (previousPressed || nextPressed) {
+        if (!randomizationEnabled_) {
+          const uint8_t current = eventIndex(selectedEvent_);
+          selectedEvent_ = eventAt(static_cast<uint8_t>(
+              (current + (previousPressed ? eventCount - 1U : 1U)) %
+              eventCount)).id;
+          announceSelection(context);
+        } else {
+          Serial.println(F("Event selection ignored while randomized"));
+        }
+      } else {
+        randomizationEnabled_ = !randomizationEnabled_;
+        context.audio.stop();
+        context.audio.play(randomizationEnabled_
+                               ? AudioConfig::eventRandomizeOnCue
+                               : AudioConfig::eventRandomizeOffCue);
+        Serial.println(randomizationEnabled_ ? F("Event randomization on")
+                                             : F("Event randomization off"));
+      }
+      context.panel.showIfDirty();
+      return;
+    }
+
     if (context.buttons.changed(ControlButton::Event) &&
         context.buttons.pressed(ControlButton::Event)) {
       if (activeEvent_ == EventId::Fireworks && fireworks_.spawnOverlay(context.nowMs)) {

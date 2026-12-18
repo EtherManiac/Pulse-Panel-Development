@@ -84,7 +84,7 @@ class PlaylistEventApp final : public App {
 };
 
 // App 3: silent Tetris home screen with a bounded registry of standalone
-// events. Fireworks and Thunderstorm are the initial registered events.
+// events.
 class EventOnlyApp final : public App {
  public:
   void begin(AppContext& context) override;
@@ -92,14 +92,20 @@ class EventOnlyApp final : public App {
   void stop(AppContext& context) override;
 
  private:
-  static constexpr uint32_t idleReturnDelayMs = 15000;
-  static constexpr uint8_t eventCount = 2;
-  enum class EventId : uint8_t { Fireworks = 0, Thunderstorm = 1, None = 255 };
+  static constexpr uint32_t idleReturnDelayMs = 30000;
+  static constexpr uint8_t eventCount = 6;
+  enum class EventId : uint8_t {
+    Fireworks = 0, Thunderstorm = 1, BlackHole = 2, Supernova = 3,
+    Jackpot = 4, Glitch = 5, None = 255
+  };
   struct EventDescriptor {
     EventId id;
     const char* name;
     const char* announcement;
     const char* soundtrack;
+    int8_t volumeOffsetUnits;
+    // Stateless shows return true on their final frame.
+    bool (*renderTimed)(LedPanel&, uint32_t elapsedMs);
   };
 
   static const EventDescriptor& eventAt(uint8_t index);
@@ -111,10 +117,13 @@ class EventOnlyApp final : public App {
   bool announceSelection(AppContext& context);
   void updateActiveEvent(AppContext& context);
   void cancelActiveEvent(AppContext& context);
+  void restoreNormalVolume(AppContext& context);
+  void applyEventVolume(AppContext& context, EventId id);
   uint8_t eventIndex(EventId id) const;
 
   FireworksEvent fireworks_;
   ThunderstormEvent thunderstorm_;
+  uint32_t timedEventStartedMs_ = 0;
   TetrisIdleScreen tetrisIdle_;
   EventId selectedEvent_ = EventId::Fireworks;
   EventId activeEvent_ = EventId::None;

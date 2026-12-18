@@ -40,6 +40,23 @@ constexpr char eventRandomizeOffCue[] = "7001.mp3";
 constexpr char fireworksAnnouncementCue[] = "7010.mp3";
 constexpr char thunderstormAnnouncementCue[] = "7011.mp3";
 constexpr char thunderstormEventTrack[] = "7031.mp3";
+constexpr char blackHoleAnnouncementCue[] = "7012.mp3";
+constexpr char blackHoleEventTrack[] = "7032.mp3";
+constexpr char supernovaAnnouncementCue[] = "7013.mp3";
+constexpr char supernovaEventTrack[] = "7033.mp3";
+constexpr char jackpotAnnouncementCue[] = "7015.mp3";
+constexpr char jackpotEventTrack[] = "7035.mp3";
+constexpr char glitchAnnouncementCue[] = "7018.mp3";
+constexpr char glitchEventTrack[] = "7038.mp3";
+// Soundtrack-only offsets in VS1053 attenuation units (negative boosts).
+constexpr int8_t blackHoleVolumeOffsetUnits = 0;
+constexpr int8_t supernovaVolumeOffsetUnits = 0;
+constexpr int8_t jackpotVolumeOffsetUnits = 0;
+constexpr int8_t glitchVolumeOffsetUnits = 0;
+// VS1053 attenuation units are 0.5 dB each. This is a +6 dB soundtrack-only
+// boost for Thunderstorm, represented as -12 attenuation units.
+constexpr int8_t thunderstormVolumeBoostDb = 6;
+constexpr int8_t thunderstormVolumeOffsetUnits = -12;
 constexpr uint16_t simonSaysEntryTrackId = 9006;
 constexpr uint16_t simonSaysLifeLostTrackId = 8003;
 // Hidden App 4 calibration metronome. The corresponding 9007.mp3 must be
