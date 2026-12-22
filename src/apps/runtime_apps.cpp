@@ -71,6 +71,20 @@ void updateMusicControls(AppContext& context, ShuffledTrackPlayer& tracks) {
     tracks.next();
   }
 }
+
+void startMusicAnalysis(AppContext& context) {
+  auto& meter = audioMeterPattern();
+  context.audioState.music = &meter.music();
+  if (!meter.startAcquisition(Pins::volumeSlider, Pins::widebandAudioInput)) {
+    Serial.println(F("A0_ACQ_FALLBACK,analogRead_path"));
+  }
+  meter.resetTrackNormalization();
+}
+
+void stopMusicAnalysis(AppContext& context) {
+  context.audioState.music = nullptr;
+  audioMeterPattern().stopAcquisition();
+}
 }  // namespace
 
 void EqualizerEventApp::begin(AppContext& context) {
@@ -91,10 +105,7 @@ void EqualizerEventApp::begin(AppContext& context) {
   lastTrackSerial_ = tracks_.trackSerial();
   overlayEvents_.begin(context.panel, visualContext);
   overlaySelector_.reset();
-  if (!audioMeter_->startAcquisition(Pins::volumeSlider, Pins::widebandAudioInput)) {
-    Serial.println(F("A0_ACQ_FALLBACK,analogRead_path"));
-  }
-  if (lastTrackSerial_) audioMeter_->resetTrackNormalization();
+  startMusicAnalysis(context);
 }
 
 void EqualizerEventApp::update(AppContext& context) {
@@ -136,6 +147,8 @@ void EqualizerEventApp::update(AppContext& context) {
     audioMeter_->selectNewTrackPalette();
   }
   updateDiagnosticTest(context);
+  audioMeter_->setDisplayPaused(!diagnosticTestActive_ && !bandTest_ &&
+                               context.audio.isPaused(), context.nowMs);
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
   visuals_.update(context.panel, visualContext);
@@ -187,7 +200,7 @@ void EqualizerEventApp::stop(AppContext& context) {
   abortDiagnosticTest();
   if (audioMeter_ != nullptr) {
     audioMeter_->stopDiagnostics();
-    audioMeter_->stopAcquisition();
+    stopMusicAnalysis(context);
   }
   stopCommon(context);
 }
@@ -195,7 +208,7 @@ void EqualizerEventApp::stop(AppContext& context) {
 void EqualizerEventApp::handleA0DiagnosticsCommand(
     A0DiagnosticsCommand command) {
   if (audioMeter_ == nullptr) {
-    Serial.println(F("A0 diagnostics unavailable until App 1 has started."));
+    Serial.println(F("A0 diagnostics unavailable until Equalizer has started."));
     return;
   }
   if (bandTest_ || bandTestPending_) {
@@ -279,18 +292,6 @@ void EqualizerEventApp::handleA0DiagnosticsCommand(
 
 bool EqualizerEventApp::diagnosticVolumeOverrideActive() const {
   return diagnosticTestActive_ || bandTest_ != nullptr;
-}
-
-bool EqualizerEventApp::audioAcquisitionActive() const {
-  return audioMeter_ != nullptr && audioMeter_->acquisitionActive();
-}
-
-bool EqualizerEventApp::volumeSliderReading(uint16_t& reading) const {
-  return audioMeter_ != nullptr && audioMeter_->volumeSliderReading(reading);
-}
-
-void EqualizerEventApp::resetTrackNormalization() {
-  if (audioMeter_ != nullptr) audioMeter_->resetTrackNormalization();
 }
 
 void EqualizerEventApp::updateDiagnosticTest(AppContext& context) {
@@ -436,9 +437,12 @@ void PlaylistEventApp::beginVisualPattern(AppContext& context, uint8_t index) {
     visuals_.begin(context.panel, visualContext);
     Serial.print(F("Playlist visual: "));
     Serial.println(newMusicPatternName(visuals_.id()));
-  } else {
+  } else if (visualPatternIndex_ == legacyIndex) {
     legacyVisual_.begin(context.panel, visualContext);
     Serial.println(F("Playlist visual: Legacy Bar Mix"));
+  } else {
+    audioMeterPattern().selectNewTrackPalette();
+    Serial.println(F("Playlist visual: Equalizer"));
   }
 }
 
@@ -447,8 +451,13 @@ void PlaylistEventApp::begin(AppContext& context) {
   resetVisualSelection();
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
-  beginVisualPattern(context, chooseNextVisualPattern());
+  // Initialize the one shared meter once per mode, never on visual changes.
+  audioMeterPattern().begin(context.panel, visualContext);
   tracks_.begin(context.audio, AudioConfig::trackCount);
+  lastTrackSerial_ = tracks_.trackSerial();
+  context.audioState.trackPlaying = context.audio.isPlaying();
+  startMusicAnalysis(context);
+  beginVisualPattern(context, chooseNextVisualPattern());
   overlayEvents_.begin(context.panel, visualContext);
   overlaySelector_.reset();
 }
@@ -456,18 +465,31 @@ void PlaylistEventApp::begin(AppContext& context) {
 void PlaylistEventApp::update(AppContext& context) {
   updateMusicControls(context, tracks_);
   tracks_.update();
-  if (context.nowMs - visualPatternStartedMs_ >= patternDurationMs) {
-    beginVisualPattern(context, chooseNextVisualPattern());
+  context.audioState.trackPlaying = context.audio.isPlaying();
+  auto& meter = audioMeterPattern();
+  if (lastTrackSerial_ != tracks_.trackSerial()) {
+    lastTrackSerial_ = tracks_.trackSerial();
+    meter.resetTrackNormalization();
+    if (visualPatternIndex_ == equalizerIndex) meter.selectNewTrackPalette();
   }
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
+  // Keep the blend and beat grid warm without touching the other visuals' pixels.
+  meter.analyze(visualContext);
+  if (context.nowMs - visualPatternStartedMs_ >= patternDurationMs) {
+    meter.finishBlendLog();
+    beginVisualPattern(context, chooseNextVisualPattern());
+  }
   if (visualPatternIndex_ < newMusicPatternCount) {
     visuals_.update(context.panel, visualContext);
-  } else {
+  } else if (visualPatternIndex_ == legacyIndex) {
     legacyVisual_.update(context.panel, visualContext);
+  } else {
+    meter.drawBars(context.panel);
   }
   if (context.buttons.changed(ControlButton::Event) &&
       context.buttons.pressed(ControlButton::Event)) {
+    meter.finishBlendLog();
     if (overlayEvents_.ready(context.nowMs)) {
       const OverlayEventPatternId id = overlaySelector_.chooseNext();
       if (overlayEvents_.trigger(context.panel, visualContext, id)) {
@@ -480,6 +502,7 @@ void PlaylistEventApp::update(AppContext& context) {
   }
   context.panel.beginEventFrame();
   if (overlayEvents_.update(context.panel, visualContext)) {
+    meter.finishBlendLog();
     Serial.print(F("Playlist overlay complete: "));
     Serial.println(overlayEventPatternName(overlayEvents_.activeId()));
   }
@@ -488,6 +511,7 @@ void PlaylistEventApp::update(AppContext& context) {
 
 void PlaylistEventApp::stop(AppContext& context) {
   overlayEvents_.cancel();
+  stopMusicAnalysis(context);
   stopCommon(context);
 }
 

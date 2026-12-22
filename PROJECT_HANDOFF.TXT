@@ -5,8 +5,8 @@ Purpose
 -------
 This is an Arduino Uno R4 WiFi / Renesas RA4M1 project driving a 5-bar by
 60-LED WS2812B panel, an Adafruit Music Maker VS1053 shield, five physical
-buttons, five button indicator LEDs, an A0 audio-feedback input, an A1 volume
-potentiometer, and an A2 supply-voltage monitor.
+buttons, five button indicator LEDs, A0 bass feedback, an A1 volume
+potentiometer, and A2 wideband feedback.
 
 Repository
 ----------
@@ -28,13 +28,18 @@ use git reset --hard, git checkout --, or broad cleanup commands.
 
 CURRENT APP CYCLE IN full_system
 --------------------------------
-App 1 - Equalizer + Event
-  Audio-level LED visualization, shuffled user music, and overlay events.
-  Starts with playback paused. Mode advances to App 2.
+App 1 - Playlist + Event
+  Starts shuffled music automatically on boot and on entry. The visual
+  rotation includes the Equalizer. Mode advances to App 2.
 
-App 2 - Playlist + Event
-  Randomized visual playlist plus shuffled user music and overlay events.
-  Mode advances to App 3.
+App 2 - Equalizer + Event
+  Starts shuffled music automatically with the dedicated Equalizer.
+  Audio diagnostics are available here. Mode advances to App 3.
+
+Optional boot sequence
+  src/system/boot_sequence.h provides audioFile, animationMs and drawFrame.
+  Both parts are disabled by default. If enabled, they run together once
+  before Playlist starts. Returning to Playlist skips the boot sequence.
 
 App 3 - Event Only
   Tetris-style idle/home display. Event starts the Fireworks Show using 9005.
@@ -98,8 +103,8 @@ and 7031.
 
 Important assignments:
   9000  Guitar Hero startup lights
-  9001  App 1 cue, reserved/currently unused
-  9002  App 2 entry cue
+  9001  Equalizer entry cue (App 2)
+  9002  Playlist entry cue (App 1, on return)
   9003  App 3 entry cue
   9004  App 4 entry cue
   9005  Event Only fireworks
@@ -119,7 +124,7 @@ MAIN SOURCE STRUCTURE
   src/apps/simon_says/*          App 5
   src/patterns/*                 Reusable visuals, events, Guitar Hero
   src/playlists/*                Playlist and audio-meter visual sequencing
-  src/audio/*                    VS1053 playback and App 1 acquisition
+  src/audio/*                    VS1053 playback and shared music acquisition
   src/controls/*                 Debounced button abstraction
   src/led/*                      Panel geometry and composition
   src/button_leds/*              Physical button LEDs
@@ -149,20 +154,32 @@ Event Only currently uses:
 
 PLAYLIST ARCHITECTURE
 ---------------------
-App 2 uses NewMusicPattern from:
+App 1 uses NewMusicPattern from:
   src/apps/pattern_preview/new_music_patterns.*
 
 The current catalogue contains 20 developed visual patterns, including the
-spatial and music-pattern work. App 2 also includes the legacy bar-mix visual
-as an additional playlist candidate. Pattern selection uses weighted history:
+spatial and music-pattern work. Legacy Bar Mix and Equalizer bring the total
+to 22. Each visual runs for 18 seconds. Pattern selection uses weighted history:
 recently selected patterns become less likely, while skipped patterns regain
 weight. Pattern-specific colors/speeds may be rerolled when a pattern is
 selected again. Fire keeps its established flame palette rather than applying
 unrelated palette randomization.
 
+The shared meter analyzes the whole track in both music modes. Playlist
+draws its bars only when Equalizer is selected and picks a different random
+palette on each appearance. Track changes reset the mix and tempo learning.
+Visual changes preserve both. Diagnostics stay in the dedicated Equalizer.
+
+Future visuals can read context.audio.music in VisualContext. Check that
+the pointer exists and music->valid is true before using the current data.
+MusicAnalysis in include/types/audio_state.h exposes normalized levels,
+the A0 mix fraction, mix lock, channel onsets, BPM and confidence. BPM
+is zero without a lock. The subdivision pulse marks an update on the
+locked grid (currently eight steps per beat). The preview level is separate.
+
 pattern_preview is a separate development app. Its Next button selects among
 the catalogue and prints the current visual name over serial. It still uses a
-legacy analogRead(A0) path; the new App 1 acquisition engine is not integrated
+legacy analogRead(A0) path. The shared acquisition engine is not integrated
 into pattern_preview.
 
 GUITAR HERO STATUS
@@ -204,14 +221,14 @@ do not consume gameplay input:
   Level 20: Previous, Event, Event, Next
 Both use a short sequence window and reset the game to a known state.
 
-APP 1 A0 ACQUISITION - LATEST STATUS
+SHARED MUSIC ACQUISITION
 -------------------------------------
 Files:
   include/audio/a0_audio_acquisition.h
   src/audio/a0_audio_acquisition.cpp
   src/patterns/audio_level_meter_pattern.*
 
-The App 1-only acquisition engine uses a GPT timer target of 4 kHz, a
+The shared acquisition engine uses a GPT timer target of 4 kHz, a
 three-channel A0/A1/A2 scan, 20 ms fixed-size streaming windows, and native
 12-bit/right-aligned ADC statistics. The ADC callback reads converted channel
 registers; it does not call analogRead() from the timer interrupt.
@@ -220,8 +237,8 @@ The valid-window RMS removes the measured per-window mean. A bounded noise
 power estimate is learned only while playback is stopped/paused, then frozen
 during playback. The display no longer uses the previous 28x gain multiplier.
 
-Commands:
-  t                 Start the complete A0 diagnostic test immediately
+Audio diagnostics run in Equalizer mode (App 2).
+  t                 Start the paired A0/A2 test using 9008.mp3
   a0 diag on        Enable diagnostics/test
   a0 diag off       Disable diagnostics
   a0 diag reset     Reset diagnostic counters
@@ -236,7 +253,7 @@ and display saturation.
 
 Known lifecycle limitation: the Arduino framework has separate static ADC
 controllers used by analogRead(). If another app leaves its controller open,
-App 1's private ADC controller may fail to open after a transition. The code
+the shared ADC controller may fail to open after a transition. The code
 reports the failure and falls back safely to the legacy analogRead path. A
 future shared ADC service would remove this framework ownership limitation.
 
@@ -272,13 +289,13 @@ IMMEDIATE NEXT STEPS
 1. Review `git status` and preserve all existing dirty changes.
 2. Build both `full_system` and `pattern_preview` before modifying behavior.
 3. Upload full_system only when hardware testing is explicitly intended.
-4. Capture a fresh App 1 serial run using `t`, including quiet, low, medium,
+4. Capture a fresh App 2 serial run using `t`, including quiet, low, medium,
    and high audio stages. Verify native range, near-4 kHz delivery, gap/error
    counters, A1/A2 readiness, and that display saturation is not pinned.
-5. If App 1 acquisition fails after mode transitions, investigate ADC ownership
+5. If acquisition fails after mode transitions, investigate ADC ownership
    and timer/vector lifecycle before changing visuals or shared AudioState.
 6. For visual work, use the separate pattern_preview app first whenever
-   possible, then port only the accepted pattern changes into App 2.
+   possible, then port only the accepted pattern changes into App 1.
 7. Keep future event additions in the correct pool: standalone Event Only
    versus overlay events for Apps 1 and 2.
 8. Avoid dynamic allocation, large frame buffers, blocking delays, and changes

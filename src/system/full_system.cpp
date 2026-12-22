@@ -4,6 +4,7 @@
 
 #include "config/audio_config.h"
 #include "config/pin_config.h"
+#include "playlists/audio_meter_playlist.h"
 
 FullSystem::FullSystem()
     : appManager_(audio_, panel_, buttonLeds_, buttons_, controls_, audioState_,
@@ -13,7 +14,7 @@ void FullSystem::begin() {
   Serial.begin(115200);
   panel_.begin();
   buttonLeds_.begin();
-  // Do not claim the framework ADC before App 1 installs its independent
+  // Do not claim the framework ADC before Playlist installs its independent
   // timer-paced scan controller. A startup entropy sample is not worth
   // creating an ADC ownership conflict; micros() is sufficient for the
   // existing visual randomization.
@@ -39,11 +40,13 @@ void FullSystem::update() {
 
 void FullSystem::updateVolumeFromSlider() {
   uint16_t reading = 0;
-  if (appManager_.app1AudioAcquisitionActive()) {
-    // App 1 owns ADC0 while its acquisition engine is active. Do not call
-    // analogRead() here; wait for the first scan-complete result instead.
-    if (!appManager_.app1VolumeSliderReading(reading)) return;
+  auto& meter = audioMeterPattern();
+  if (meter.acquisitionActive()) {
+    // Both music modes scan A1 alongside A0/A2. Wait for the first scan.
+    if (!meter.volumeSliderReading(reading)) return;
   } else {
+    // Avoid opening the framework ADC in the gap between music modes.
+    if (appManager_.waitingForMusicStart()) return;
     reading = static_cast<uint16_t>(analogRead(Pins::volumeSlider));
   }
   reading = constrain(reading, 0, AudioConfig::volumeSliderAdcMax);

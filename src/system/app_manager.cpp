@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "config/audio_config.h"
+#include "system/boot_sequence.h"
 
 namespace {
 ButtonLed ledForButton(ControlButton button) {
@@ -30,10 +31,10 @@ AppManager::AppManager(AudioPlayer& audio, LedPanel& panel,
       controlState_(controlState),
       context_{audio_, panel_, buttonLeds_, buttons_, controls_, audioState_,
                controlState_, 0},
-      apps_{{"Equalizer + Event", &equalizerEvent_,
-             AudioConfig::equalizerModeCue, true},
-            {"Playlist + Event", &playlistEvent_, AudioConfig::playlistModeCue,
+      apps_{{"Playlist + Event", &playlistEvent_, AudioConfig::playlistModeCue,
              true},
+            {"Equalizer + Event", &equalizerEvent_,
+             AudioConfig::equalizerModeCue, true},
             {"Event Only", &eventOnly_, AudioConfig::eventOnlyModeCue, true},
             {"Guitar Hero", &guitarHero_, AudioConfig::guitarHeroModeCue,
              false},
@@ -45,13 +46,72 @@ void AppManager::begin() {
   controls_.begin();
   buttons_.begin(audio_);
   updateButtonLeds();
-  context_.nowMs = millis();
+  // The sample interface yields when DREQ is low. A missing file or a
+  // stalled decoder cannot hold the startup loop waiting for a buffer.
+  audio_.prepareSample(bootCue_, AudioConfig::pulseIgnitionTrack);
+  transitionStartedMs_ = millis();
+  audio_.playSample(bootCue_);
+  // Capture an immediate start here, before serial setup and the first loop.
+  bootPhase_ = audio_.isPlaying() && bootCue_.file.position() > bootCue_.offset
+                   ? BootPhase::Ignition : BootPhase::Priming;
+}
+
+void AppManager::updateBoot(uint32_t nowMs) {
+  using namespace BootSequence;
+  if (bootPhase_ == BootPhase::Priming) {
+    // The first advance past the ID3 offset means data reached the VS1053.
+    // Its playback counter only resolves whole seconds.
+    if (!audio_.isPlaying() || bootCue_.file.position() <= bootCue_.offset) {
+      if (audio_.isPlaying() && nowMs - transitionStartedMs_ < startTimeoutMs) return;
+      audio_.stop();
+      Serial.println(F("Pulse Ignition: 9009.mp3 unavailable, continuing visuals only"));
+    }
+    transitionStartedMs_ = nowMs;
+    bootPhase_ = BootPhase::Ignition;
+  }
+
+  const uint32_t elapsed = nowMs - transitionStartedMs_;
+  if (bootPhase_ == BootPhase::Ignition) {
+    const int32_t visualMs = static_cast<int32_t>(elapsed) - playbackOffsetMs;
+    if (visualMs < 0) return;
+    if (static_cast<uint32_t>(visualMs) < animationMs) {
+      drawFrame(panel_, visualMs);
+      panel_.showIfDirty();
+      return;
+    }
+    panel_.clear();
+    panel_.showIfDirty();
+    bootPhase_ = BootPhase::Tail;
+  }
+  if (bootPhase_ == BootPhase::Tail) {
+    if (elapsed < animationMs) return;
+    if (audio_.isPlaying()) {
+      if (elapsed < animationMs + tailToleranceMs) return;
+      Serial.println(F("Pulse Ignition: 9009.mp3 playback timeout"));
+      audio_.stop();
+    }
+    if (bootCue_.file) bootCue_.file.close();
+    // Start the full silent interval only after black is latched and the
+    // boot player has finished. No entry cue is played on this path.
+    transitionStartedMs_ = millis();
+    bootPhase_ = BootPhase::Dark;
+    return;
+  }
+
+  if (elapsed < darkMs) return;
+  bootBrightness_ = FastLED.getBrightness();
+  panel_.setBrightness(0);
+  bootPhase_ = BootPhase::Fade;
+  transitionStartedMs_ = nowMs;
   Serial.print(F("Starting app 1/5: "));
   Serial.println(apps_[activeIndex_].name);
   apps_[activeIndex_].app->begin(context_);
-  // Boot into App 1 with its first selected track paused. The user can start
-  // playback with the Pause/Play button without changing the visual state.
-  if (audio_.isPlaying()) audio_.togglePause();
+}
+
+void AppManager::finishBootFade() {
+  if (bootPhase_ != BootPhase::Fade) return;
+  panel_.setBrightness(bootBrightness_);
+  bootPhase_ = BootPhase::Done;
 }
 
 void AppManager::update(uint32_t nowMs) {
@@ -61,6 +121,21 @@ void AppManager::update(uint32_t nowMs) {
   controls_.update();
   audio_.update();
   audioState_.trackPlaying = audio_.isPlaying();
+
+  if (booting()) {
+    updateBoot(nowMs);
+    return;
+  }
+  if (bootPhase_ == BootPhase::Fade) {
+    // Scale the saved brightness, never the app's pixels or audio levels.
+    // App updates and controls continue on their normal path below.
+    const uint32_t elapsed = nowMs - transitionStartedMs_;
+    if (elapsed >= BootSequence::appFadeMs) {
+      finishBootFade();
+    } else {
+      panel_.setBrightness(bootBrightness_ * elapsed / BootSequence::appFadeMs);
+    }
+  }
 
   if (transitionPlaying_) {
     const bool transitionTimedOut =
@@ -103,8 +178,12 @@ void AppManager::update(uint32_t nowMs) {
 }
 
 void AppManager::stop() {
-  apps_[activeIndex_].app->stop(context_);
+  if (!booting() && !transitionPlaying_) apps_[activeIndex_].app->stop(context_);
   audio_.stop();
+  if (bootCue_.file) bootCue_.file.close();
+  finishBootFade();
+  bootPhase_ = BootPhase::Done;
+  transitionPlaying_ = false;
   clearOutputs();
 }
 
@@ -113,23 +192,22 @@ void AppManager::setGuitarHeroDevelopmentMode(bool enabled) {
 }
 
 void AppManager::handleA0DiagnosticsCommand(A0DiagnosticsCommand command) {
-  if (activeIndex_ != 0) {
-    Serial.println(F("A0 diagnostics are available only while App 1 is active."));
+  if (transitionPlaying_ || apps_[activeIndex_].app != &equalizerEvent_) {
+    Serial.println(F("A0 diagnostics require Equalizer mode (App 2)."));
     return;
   }
   equalizerEvent_.handleA0DiagnosticsCommand(command);
 }
 
 bool AppManager::diagnosticVolumeOverrideActive() const {
-  return activeIndex_ == 0 && equalizerEvent_.diagnosticVolumeOverrideActive();
+  return !transitionPlaying_ && apps_[activeIndex_].app == &equalizerEvent_ &&
+         equalizerEvent_.diagnosticVolumeOverrideActive();
 }
 
-bool AppManager::app1AudioAcquisitionActive() const {
-  return activeIndex_ == 0 && equalizerEvent_.audioAcquisitionActive();
-}
-
-bool AppManager::app1VolumeSliderReading(uint16_t& reading) const {
-  return activeIndex_ == 0 && equalizerEvent_.volumeSliderReading(reading);
+bool AppManager::waitingForMusicStart() const {
+  const App* next = apps_[pendingIndex_].app;
+  return booting() || (transitionPlaying_ &&
+                      (next == &playlistEvent_ || next == &equalizerEvent_));
 }
 
 void AppManager::updateButtonLeds() {
@@ -179,6 +257,7 @@ bool AppManager::updateHeldExit(uint32_t nowMs, uint8_t targetIndex) {
 
 void AppManager::startTransition(uint32_t nowMs, uint8_t targetIndex) {
   if (targetIndex >= appCount || targetIndex == activeIndex_) return;
+  finishBootFade();
   pendingIndex_ = targetIndex;
   apps_[activeIndex_].app->stop(context_);
   audio_.stop();

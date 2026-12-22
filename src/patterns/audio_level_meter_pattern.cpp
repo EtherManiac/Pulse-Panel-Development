@@ -54,6 +54,8 @@ AudioLevelMeterPattern::AudioLevelMeterPattern(uint8_t analogPin, uint8_t barMas
     : analogPin_(analogPin), barMask_(barMask), blend_{} {}
 
 void AudioLevelMeterPattern::begin(LedPanel& panel, const VisualContext&) {
+  pauseDisplay_ = PauseDisplay::Live;
+  music_ = {};
   if (diagnosticsEnabled_) stopDiagnostics();
   diagnosticsHeaderPending_ = false;
   diagnosticsHeaderOffset_ = 0;
@@ -77,7 +79,39 @@ void AudioLevelMeterPattern::begin(LedPanel& panel, const VisualContext&) {
   }
 }
 
+void AudioLevelMeterPattern::setDisplayPaused(bool paused, uint32_t nowMs) {
+  if (!paused) {
+    pauseDisplay_ = PauseDisplay::Live;
+  } else if (pauseDisplay_ == PauseDisplay::Live) {
+    // Capture the visible heights before the playback change resets motion.
+    memcpy(pauseHeights_, renderedBarHeights_, sizeof(pauseHeights_));
+    pauseStartedMs_ = nowMs;
+    pauseDisplay_ = PauseDisplay::Retracting;
+  }
+}
+
 bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& context) {
+  const bool ready = analyze(context);
+  if (pauseDisplay_ == PauseDisplay::Live) {
+    if (ready) drawBars(panel);
+  } else if (pauseDisplay_ == PauseDisplay::Retracting) {
+    const uint32_t elapsed = context.nowMs - pauseStartedMs_;
+    if (elapsed >= EqBlendConfig::pauseRetractionMs) {
+      drawBarHeights(panel, pauseHeights_, 0.0f);
+      pauseDisplay_ = PauseDisplay::Dark;
+    } else {
+      // Smoothstep in reverse, using the same fraction for all five bars.
+      const float t = 1.0f - float(elapsed) / EqBlendConfig::pauseRetractionMs;
+      drawBarHeights(panel, pauseHeights_, t * t * (3.0f - 2.0f * t));
+    }
+  }
+  return false;
+}
+
+bool AudioLevelMeterPattern::analyze(const VisualContext& context) {
+  const bool adaptive = acquisition_.active() && !diagnosticsEnabled_ && !bandTestActive_;
+  music_.bassOnset = music_.widebandOnset = music_.subdivision = false;
+  if (!adaptive || !context.audio.trackPlaying) music_ = {};
   if (diagnosticsEnabled_ && envelopeTraceEnabled_ &&
       envelopeTraceHeaderPending_) {
     writeEnvelopeTraceHeader();
@@ -100,13 +134,13 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
   A0AudioAcquisition::Window window;
   bool audioWindowValid = false;
 
-  const bool adaptive = acquisition_.active() && !diagnosticsEnabled_ && !bandTestActive_;
   if (acquisition_.active()) {
     updateVolumeCompensation(context.audio.appliedAttenuation);
     for (uint8_t i = 0; i < A0AudioAcquisition::windowCapacity; ++i) {
       if (!acquisition_.consumeWindow(window)) break;
       audioWindowValid = true;
       nowUs = window.lastSampleUs;
+      lastSampleUs_ = nowUs;
       const uint16_t count = window.sampleCount;
       const float mean = float(window.sumAdc) / count;
       rawRms = windowRms(window.sumAdc, window.sumAdcSquared, count);
@@ -114,7 +148,7 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
         normalized = blend_.process(nowUs, context.audio.trackPlaying,
             volumeCompensationFactor_, mean, rawRms, float(window.widebandSum) / count,
             windowRms(window.widebandSum, window.widebandSumSquared, count),
-            visualHeight_ / LedConfig::ledsPerBar);
+            visualHeight_ / LedConfig::ledsPerBar, music_);
         if (context.audio.trackPlaying && !blend_.targetUpdated()) continue;
       } else {
         // Preserve the A0 processing columns of both controlled tests.
@@ -156,8 +190,10 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
     normalizedAudio_ = normalized;
   }
 
-  if (acquisition_.active() && !audioWindowValid && derivativeHasSample_ &&
-      nowUs - derivativeLastSampleUs_ > 200000UL) {
+  // Freshness follows ADC windows, even between beat-grid updates.
+  if (acquisition_.active() && !audioWindowValid &&
+      (music_.valid || derivativeHasSample_) && nowUs - lastSampleUs_ > 200000UL) {
+    music_ = {};
     normalizedAudio_ = 0;
     resetVisualMotion();
   }
@@ -169,10 +205,9 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
     resetVisualMotion();
   }
   lastTrackPlaying_ = context.audio.trackPlaying;
-  updateDisplayFromAmplitude(panel, context,
-                             context.audio.trackPlaying ? normalizedAudio_ : 0.0f);
+  updateDisplayFromAmplitude(context, context.audio.trackPlaying ? normalizedAudio_ : 0.0f);
   if (adaptive) blend_.serviceLog(visualHeight_ / LedConfig::ledsPerBar);
-  return false;
+  return true;
 }
 
 float AudioLevelMeterPattern::applyNoiseCompensation(float rmsAc,
@@ -343,7 +378,7 @@ void AudioLevelMeterPattern::learnTrackReference(float volumeEnvelope,
 }
 
 void AudioLevelMeterPattern::updateDisplayFromAmplitude(
-    LedPanel& panel, const VisualContext& context, float amplitude) {
+    const VisualContext& context, float amplitude) {
   // Only normal music playback follows the beat grid and its height trim.
   const float trim = acquisition_.active() && !diagnosticsEnabled_ && !bandTestActive_
                          ? blend_.heightGain() : 1.0f;
@@ -403,9 +438,17 @@ void AudioLevelMeterPattern::updateDisplayFromAmplitude(
       ++visualExcludedFrames_;
     }
   }
+}
+
+void AudioLevelMeterPattern::drawBars(LedPanel& panel) const {
+  drawBarHeights(panel, renderedBarHeights_, 1.0f);
+}
+
+void AudioLevelMeterPattern::drawBarHeights(LedPanel& panel, const float* heights,
+                                            float scale) const {
   for (uint8_t bar = 0; bar < LedConfig::barCount; ++bar) {
     if (!(barMask_ & (1U << bar))) continue;
-    const float height = constrain(renderedBarHeights_[bar], 0.0f,
+    const float height = constrain(heights[bar] * scale, 0.0f,
                                    static_cast<float>(LedConfig::ledsPerBar));
     const uint16_t fullPixels = static_cast<uint16_t>(height);
     const uint8_t fractional = static_cast<uint8_t>(
@@ -680,6 +723,7 @@ void AudioLevelMeterPattern::setAppliedAttenuation(uint8_t attenuation) {
 }
 
 void AudioLevelMeterPattern::resetTrackNormalization() {
+  music_ = {};
   clearTrackNormalization();
   normalizedAudio_ = 0;
   resetVisualMotion();

@@ -53,7 +53,7 @@ bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
   adc_.cfg.trigger = ADC_TRIGGER_SOFTWARE;
   // ADC_Container's Arduino-core constructor selects the MCU's maximum
   // resolution (14 bits on the UNO R4) when that resolution is available.
-  // App 1's data path is explicitly 12-bit, so override that default before
+  // Both music modes use 12-bit samples, so override that default before
   // opening/configuring the private controller. R_ADC_Read() then returns
   // right-aligned values in the documented 0..4095 domain; no per-sample
   // rescaling is applied to A0.

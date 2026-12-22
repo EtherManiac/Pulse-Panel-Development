@@ -71,6 +71,7 @@ constexpr float visualGain = 1.0f;
 constexpr float visualGamma = 0.85f;
 constexpr float visualRiseTauSeconds = 0.025f;
 constexpr float visualFallTauSeconds = 0.100f;
+constexpr uint32_t pauseRetractionMs = 350;  // Dedicated Equalizer only.
 constexpr bool logPreferences = true;
 constexpr bool logVerbose = false;
 

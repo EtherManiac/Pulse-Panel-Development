@@ -224,7 +224,8 @@ void EqBlend::prepareChange() {
 }
 
 float EqBlend::process(uint32_t sampleUs, bool playing, float compensation,
-                       float mean0, float rms0, float mean2, float rms2, float display) {
+                       float mean0, float rms0, float mean2, float rms2, float display,
+                       MusicAnalysis& music) {
   const uint32_t dtUs = sampleUs - lastUs_;
   lastUs_ = sampleUs;
   const float dt = constrain(dtUs * 0.001f, 1.0f, 250.0f);
@@ -264,9 +265,21 @@ float EqBlend::process(uint32_t sampleUs, bool playing, float compensation,
     return 0;
   }
   const bool locked = grid_.bpm() > 0;
+  const bool bassHit = bass_.lastOnsetMs != bassOnset;
+  const bool wideHit = wide_.lastOnsetMs != wideOnset;
   targetUpdated_ = grid_.sample(elapsedMs_ * 1000U + remainderUs_,
-      bass_.lastOnsetMs != bassOnset, wide_.lastOnsetMs != wideOnset,
-      combined_, display);
+                               bassHit, wideHit, combined_, display);
+  music.valid = true;
+  music.level = combined_;
+  music.bassLevel = bass_.normalized;
+  music.widebandLevel = wide_.normalized;
+  music.bassMix = current_;
+  music.mixLocked = mixLocked_;
+  music.bpm = grid_.bpm();
+  music.confidence = grid_.confidence();
+  music.bassOnset |= bassHit;
+  music.widebandOnset |= wideHit;
+  music.subdivision |= targetUpdated_ && music.bpm > 0;
   if (cfg::logTempo && (locked != (grid_.bpm() > 0) ||
       elapsedMs_ - tempoReportMs_ >= cfg::tempoReportMs)) {
     tempoDue_ = true;

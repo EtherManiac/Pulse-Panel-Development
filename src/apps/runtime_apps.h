@@ -17,7 +17,7 @@
 
 class AudioBandDiagnostic;
 
-// App 1: audio-level/equalizer-style display plus Event overlay.
+// App 2: dedicated Equalizer plus Event overlay.
 class EqualizerEventApp final : public App {
  public:
   void begin(AppContext& context) override;
@@ -25,9 +25,6 @@ class EqualizerEventApp final : public App {
   void stop(AppContext& context) override;
   void handleA0DiagnosticsCommand(A0DiagnosticsCommand command);
   bool diagnosticVolumeOverrideActive() const;
-  bool audioAcquisitionActive() const;
-  bool volumeSliderReading(uint16_t& reading) const;
-  void resetTrackNormalization();
 
  private:
   static constexpr uint32_t diagnosticSilenceMs = 5000;
@@ -62,7 +59,7 @@ class EqualizerEventApp final : public App {
   uint32_t lastTrackSerial_ = 0;
 };
 
-// App 2: the complete visual pattern playlist plus Event overlay.
+// App 1: the complete visual pattern playlist plus Event overlay.
 class PlaylistEventApp final : public App {
  public:
   void begin(AppContext& context) override;
@@ -72,7 +69,9 @@ class PlaylistEventApp final : public App {
  private:
   static constexpr uint32_t patternDurationMs = 18000;
   static constexpr uint8_t maximumVisualWeight = 20;
-  static constexpr uint8_t playlistVisualCount = newMusicPatternCount + 1;
+  static constexpr uint8_t legacyIndex = newMusicPatternCount;
+  static constexpr uint8_t equalizerIndex = legacyIndex + 1;
+  static constexpr uint8_t playlistVisualCount = equalizerIndex + 1;
 
   void beginVisualPattern(AppContext& context, uint8_t index);
   void resetVisualSelection();
@@ -86,6 +85,7 @@ class PlaylistEventApp final : public App {
   uint8_t visualPatternIndex_ = 0;
   uint8_t visualPickWeights_[playlistVisualCount] = {};
   uint32_t visualPatternStartedMs_ = 0;
+  uint32_t lastTrackSerial_ = 0;
 };
 
 // App 3: silent Tetris home screen with a bounded registry of standalone

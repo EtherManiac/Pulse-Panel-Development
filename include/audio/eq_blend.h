@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/eq_beat_grid.h"
+#include "types/audio_state.h"
 
 // Playback DSP runs on paired summaries in the foreground, never in an ISR.
 class EqBlend final {
@@ -8,7 +9,8 @@ class EqBlend final {
   void startTrack(uint32_t nowUs, bool announce = true);
   void resync(uint32_t nowUs) { lastUs_ = nowUs; }
   float process(uint32_t sampleUs, bool playing, float compensation,
-                float mean0, float rms0, float mean2, float rms2, float display);
+                float mean0, float rms0, float mean2, float rms2, float display,
+                MusicAnalysis& music);
   void serviceLog(float display);
   void finishLog();
   float level() const { return grid_.level(); }

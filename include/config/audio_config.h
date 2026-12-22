@@ -71,6 +71,7 @@ constexpr uint16_t simonSaysLifeLostTrackId = 8003;
 constexpr uint16_t guitarHeroCalibrationTrackId = 9007;
 constexpr char bandDiagnosticTrack[] = "9008.mp3";
 constexpr uint8_t bandDiagnosticAttenuation = 12;  // VS1053 half-dB steps
+constexpr char pulseIgnitionTrack[] = "9009.mp3";  // Power-on/reset only.
 // 9001-9004 are the menu/page transition sounds, one per app.
 constexpr char equalizerModeCue[] = "9001.mp3";
 constexpr char playlistModeCue[] = "9002.mp3";

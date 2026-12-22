@@ -11,6 +11,12 @@ class AudioLevelMeterPattern final : public Pattern {
   explicit AudioLevelMeterPattern(uint8_t analogPin, uint8_t barMask = 0x1F);
   void begin(LedPanel& panel, const VisualContext& context) override;
   bool update(LedPanel& panel, const VisualContext& context) override;
+  void setDisplayPaused(bool paused, uint32_t nowMs);
+  // Playlist advances the same meter for the whole track and draws it only
+  // when selected. Neither call starts a new song or changes the palette.
+  bool analyze(const VisualContext& context);
+  void drawBars(LedPanel& panel) const;
+  const MusicAnalysis& music() const { return music_; }
   void startDiagnostics();
   void stopDiagnostics();
   void resetDiagnostics();
@@ -58,8 +64,8 @@ class AudioLevelMeterPattern final : public Pattern {
                               float rawRms, float compensatedRms,
                               float envelope, float volumeEnvelope,
                               float normalized);
-  void updateDisplayFromAmplitude(LedPanel& panel, const VisualContext& context,
-                                  float amplitude);
+  void updateDisplayFromAmplitude(const VisualContext& context, float amplitude);
+  void drawBarHeights(LedPanel& panel, const float* heights, float scale) const;
   void resetVisualMotion();
   void updateAudioDerivative(float normalized, uint32_t sampleUs,
                              bool valid);
@@ -83,12 +89,13 @@ class AudioLevelMeterPattern final : public Pattern {
   uint8_t analogPin_;
   uint8_t barMask_;
   A0AudioAcquisition acquisition_;
+  MusicAnalysis music_;
   // Legacy 'e' traces and adaptive playback are mutually exclusive. The
   // 't' test leaves the blend alive and uses its own paired capture.
   struct TraceStorage {
     A0AudioAcquisition::RawSample samples[A0AudioAcquisition::rawSampleRingCapacity];
   };
-  static_assert(sizeof(EqBlend) <= sizeof(TraceStorage), "Check App 1 RAM budget");
+  static_assert(sizeof(EqBlend) <= sizeof(TraceStorage), "Check Equalizer RAM budget");
   union {
     EqBlend blend_;
     TraceStorage trace_;
@@ -151,10 +158,14 @@ class AudioLevelMeterPattern final : public Pattern {
   float targetChannelWeights_[LedConfig::barCount] = {1, 1, 1, 1, 1};
   float targetBarHeights_[LedConfig::barCount] = {};
   float renderedBarHeights_[LedConfig::barCount] = {};
+  uint32_t pauseStartedMs_ = 0;
+  float pauseHeights_[LedConfig::barCount] = {};
   uint32_t lastTransientUs_ = 0;
   uint32_t redistributionCount_ = 0;
   bool visualHasRenderTime_ = false;
   uint32_t lastRenderMs_ = 0;
+  enum class PauseDisplay : uint8_t { Live, Retracting, Dark };
+  PauseDisplay pauseDisplay_ = PauseDisplay::Live;
   bool lastTrackPlaying_ = false;
   uint8_t paletteIndex_ = 0;
   bool paletteInitialized_ = false;

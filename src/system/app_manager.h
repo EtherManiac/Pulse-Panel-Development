@@ -23,8 +23,7 @@ class AppManager {
   void setGuitarHeroDevelopmentMode(bool enabled);
   void handleA0DiagnosticsCommand(A0DiagnosticsCommand command);
   bool diagnosticVolumeOverrideActive() const;
-  bool app1AudioAcquisitionActive() const;
-  bool app1VolumeSliderReading(uint16_t& reading) const;
+  bool waitingForMusicStart() const;
 
  private:
   static constexpr uint8_t appCount = 5;
@@ -33,6 +32,10 @@ class AppManager {
   static constexpr uint32_t transitionTimeoutMs = 5000;
 
   void updateButtonLeds();
+  enum class BootPhase : uint8_t { Priming, Ignition, Tail, Dark, Fade, Done };
+  bool booting() const { return bootPhase_ < BootPhase::Fade; }
+  void updateBoot(uint32_t nowMs);
+  void finishBootFade();
   void startTransition(uint32_t nowMs, uint8_t targetIndex);
   void activatePending(uint32_t nowMs);
   void clearOutputs();
@@ -58,6 +61,9 @@ class AppManager {
   uint8_t activeIndex_ = 0;
   uint8_t pendingIndex_ = 0;
   bool transitionPlaying_ = false;
+  BootPhase bootPhase_ = BootPhase::Done;
+  AudioPlayer::Sample bootCue_;
+  uint8_t bootBrightness_ = 0;
   uint32_t transitionStartedMs_ = 0;
   bool guitarHeroExitHolding_ = false;
   bool guitarHeroExitTriggered_ = false;

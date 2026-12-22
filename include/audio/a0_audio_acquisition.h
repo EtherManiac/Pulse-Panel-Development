@@ -7,7 +7,7 @@
 
 struct DualAudioCapture;
 
-// App 1's paired A0/A2 acquisition layer. The timer interrupt only starts an ADC scan;
+// Shared A0/A2 acquisition for both music modes. The timer starts an ADC scan,
 // it never calls analogRead(). The ADC scan-complete interrupt reads the
 // already-converted registers and updates streaming, fixed-size accumulators.
 class A0AudioAcquisition final {
@@ -65,7 +65,7 @@ class A0AudioAcquisition final {
   bool consumeWindow(Window& window);
 
   // Optional single-producer/single-consumer tap for diagnostic analysis.
-  // It is completely bypassed in the normal App 1 path.
+  // It is completely bypassed during normal music playback.
   void setRawSampleTap(RawSample* storage);
   bool consumeRawSample(RawSample& sample);
   bool rawSampleTapEnabled() const { return rawSampleRing_ != nullptr; }
