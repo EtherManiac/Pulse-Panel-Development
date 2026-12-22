@@ -27,7 +27,7 @@ void FullSystem::begin() {
 }
 
 void FullSystem::update() {
-  updateVolumeFromSlider();
+  if (!appManager_.diagnosticVolumeOverrideActive()) updateVolumeFromSlider();
   appManager_.update(millis());
   if (!appManager_.diagnosticVolumeOverrideActive()) {
     // The diagnostic test temporarily writes codec attenuation after the

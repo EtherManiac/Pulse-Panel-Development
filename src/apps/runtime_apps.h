@@ -15,6 +15,8 @@
 #include "runtime/serial_stop_monitor.h"
 #include "apps/simon_says/simon_says_app.h"
 
+class AudioBandDiagnostic;
+
 // App 1: audio-level/equalizer-style display plus Event overlay.
 class EqualizerEventApp final : public App {
  public:
@@ -25,7 +27,6 @@ class EqualizerEventApp final : public App {
   bool diagnosticVolumeOverrideActive() const;
   bool audioAcquisitionActive() const;
   bool volumeSliderReading(uint16_t& reading) const;
-  bool voltageMonitorReading(uint16_t& reading) const;
   void resetTrackNormalization();
 
  private:
@@ -42,6 +43,7 @@ class EqualizerEventApp final : public App {
   static constexpr uint8_t diagnosticHighAttenuation = 12;
 
   void updateDiagnosticTest(AppContext& context);
+  void finishBandTest(AppContext& context, bool leaving = false);
   void abortDiagnosticTest();
   uint8_t diagnosticTestAttenuation() const;
 
@@ -50,6 +52,8 @@ class EqualizerEventApp final : public App {
   OverlayEventPattern overlayEvents_;
   OverlayEventPatternSelector overlaySelector_;
   AudioLevelMeterPattern* audioMeter_ = nullptr;
+  AudioBandDiagnostic* bandTest_ = nullptr;
+  bool bandTestPending_ = false;
   bool diagnosticTestPending_ = false;
   bool diagnosticTestActive_ = false;
   bool diagnosticTestCompletePending_ = false;

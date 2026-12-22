@@ -1,0 +1,47 @@
+Initializing VS1053...
+VS1053 ready
+Initializing SD card...
+SD card ready
+Audio hardware ready
+Starting app 1/5: Equalizer + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Commands: t = A0/A2 9008 test, c = cancel, e = A0 EQ test + trace, x/off = stop, r = restart, gh dev on/off/status, a0 diag on/off/reset/status, a0 env trace on/off/status, a0 eq on/off/status, a0 eq trace on/off/status.
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_BLEND,elapsed_ms=3014,previous=BALANCED,new=A0,A0_weight=0.75,A2_weight=0.25,A0_score=0.70,A2_score=0.16,reason=A0_STRONGER_DYNAMICS
+EQ_MIX,elapsed_ms=4220,A0=75%,A2=25%
+EQ_TEMPO,elapsed_ms=5003,bpm=0.00,confidence=0.40,source=FALLBACK,step_ms=62.50,display=0.51
+EQ_TEMPO,elapsed_ms=10004,bpm=0.00,confidence=0.40,source=FALLBACK,step_ms=62.50,display=0.71
+EQ_MIX_LOCKED,elapsed_ms=15005,A0=75%,A2=25%
+EQ_TEMPO,elapsed_ms=15066,bpm=0.00,confidence=0.77,source=FALLBACK,step_ms=62.50,display=0.64
+EQ_TEMPO,elapsed_ms=19527,bpm=127.41,confidence=0.76,source=A0,step_ms=58.87,display=0.51
+EQ_TEMPO,elapsed_ms=24532,bpm=128.16,confidence=0.98,source=A0,step_ms=58.52,display=0.61
+EQ_TEMPO,elapsed_ms=29534,bpm=128.20,confidence=0.98,source=A0,step_ms=58.50,display=0.66
+EQ_TEMPO,elapsed_ms=34538,bpm=128.45,confidence=0.96,source=A0,step_ms=58.39,display=0.48
+EQ_TEMPO,elapsed_ms=39542,bpm=128.21,confidence=0.98,source=A0,step_ms=58.50,display=0.56
+EQ_TEMPO,elapsed_ms=40647,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.45
+EQ_TEMPO,elapsed_ms=45648,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.72
+EQ_TEMPO,elapsed_ms=49947,bpm=128.05,confidence=0.83,source=A2,step_ms=58.57,display=0.52
+EQ_TEMPO,elapsed_ms=54949,bpm=128.28,confidence=0.98,source=A0,step_ms=58.47,display=0.61
+EQ_TEMPO,elapsed_ms=59972,bpm=128.06,confidence=0.98,source=A2,step_ms=58.57,display=0.62
+EQ_TEMPO,elapsed_ms=64953,bpm=127.92,confidence=0.98,source=A2,step_ms=58.63,display=0.59
+EQ_TEMPO,elapsed_ms=69957,bpm=128.21,confidence=0.84,source=A0,step_ms=58.50,display=0.60
+EQ_BLEND,elapsed_ms=0,previous=A0,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_BLEND,elapsed_ms=3015,previous=BALANCED,new=A0,A0_weight=0.75,A2_weight=0.25,A0_score=0.66,A2_score=0.09,reason=A0_STRONGER_DYNAMICS
+EQ_MIX,elapsed_ms=4220,A0=75%,A2=25%
+EQ_TEMPO,elapsed_ms=5004,bpm=0.00,confidence=0.45,source=FALLBACK,step_ms=62.50,display=0.74
+EQ_TEMPO,elapsed_ms=9947,bpm=128.27,confidence=0.78,source=A2,step_ms=58.47,display=0.59
+EQ_TEMPO,elapsed_ms=14949,bpm=128.06,confidence=0.82,source=A0,step_ms=58.57,display=0.65
+EQ_MIX_LOCKED,elapsed_ms=15009,A0=75%,A2=25%
+EQ_TEMPO,elapsed_ms=19952,bpm=128.08,confidence=0.78,source=A0,step_ms=58.56,display=0.67
+EQ_TEMPO,elapsed_ms=20776,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.68
+EQ_TEMPO,elapsed_ms=23286,bpm=128.30,confidence=0.98,source=A2,step_ms=58.46,display=0.57
+EQ_TEMPO,elapsed_ms=28292,bpm=128.12,confidence=0.98,source=A0,step_ms=58.54,display=0.53
+EQ_TEMPO,elapsed_ms=33294,bpm=128.21,confidence=0.98,source=A0,step_ms=58.50,display=0.35
+EQ_TEMPO,elapsed_ms=33636,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.53
+EQ_TEMPO,elapsed_ms=38258,bpm=128.85,confidence=0.95,source=A2,step_ms=58.21,display=0.54
+EQ_TEMPO,elapsed_ms=43263,bpm=128.20,confidence=0.98,source=A0,step_ms=58.50,display=0.56
+EQ_TEMPO,elapsed_ms=48267,bpm=128.21,confidence=0.98,source=A0,step_ms=58.50,display=0.66
+EQ_TEMPO,elapsed_ms=50979,bpm=0.00,confidence=0.61,source=FALLBACK,step_ms=62.50,display=0.52
+EQ_TEMPO,elapsed_ms=55801,bpm=128.91,confidence=0.76,source=A2,step_ms=58.18,display=0.58

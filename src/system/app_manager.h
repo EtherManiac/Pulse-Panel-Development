@@ -25,7 +25,6 @@ class AppManager {
   bool diagnosticVolumeOverrideActive() const;
   bool app1AudioAcquisitionActive() const;
   bool app1VolumeSliderReading(uint16_t& reading) const;
-  bool app1VoltageMonitorReading(uint16_t& reading) const;
 
  private:
   static constexpr uint8_t appCount = 5;

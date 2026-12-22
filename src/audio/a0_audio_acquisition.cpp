@@ -1,6 +1,7 @@
 #include "audio/a0_audio_acquisition.h"
 
 #include <Arduino.h>
+#include "audio/dual_audio_capture.h"
 
 #include "IRQManager.h"
 #include "variant.h"
@@ -16,7 +17,7 @@ uint8_t adcChannelForPin(uint8_t pin) {
 }
 
 uint16_t nativeToTenBit(uint16_t raw) {
-  // A1/A2 retain the existing 0-1023 application scale. A0 statistics stay
+  // A1 retains the volume slider scale. Both audio inputs stay
   // native 12-bit and do not pass through this conversion.
   return static_cast<uint16_t>((static_cast<uint32_t>(raw) + 2U) >> 2U);
 }
@@ -26,14 +27,14 @@ A0AudioAcquisition::A0AudioAcquisition()
     : adc_(0, &A0AudioAcquisition::adcCallback, this) {}
 
 bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
-                               uint8_t voltagePin) {
+                               uint8_t widebandPin) {
   if (active_) return true;
 
   audioChannel_ = adcChannelForPin(audioPin);
   volumeChannel_ = adcChannelForPin(volumePin);
-  voltageChannel_ = adcChannelForPin(voltagePin);
+  widebandChannel_ = adcChannelForPin(widebandPin);
   if (audioChannel_ >= 32 || volumeChannel_ >= 32 ||
-      voltageChannel_ >= 32) {
+      widebandChannel_ >= 32) {
     Serial.println(F("A0_ACQ_INIT,FAIL,invalid_adc_channel"));
     return false;
   }
@@ -42,12 +43,12 @@ bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
                 static_cast<uint32_t>(IOPORT_CFG_ANALOG_ENABLE));
   pinPeripheral(digitalPinToBspPin(volumePin),
                 static_cast<uint32_t>(IOPORT_CFG_ANALOG_ENABLE));
-  pinPeripheral(digitalPinToBspPin(voltagePin),
+  pinPeripheral(digitalPinToBspPin(widebandPin),
                 static_cast<uint32_t>(IOPORT_CFG_ANALOG_ENABLE));
 
   adc_.channel_cfg.scan_mask = (1UL << audioChannel_) |
                                (1UL << volumeChannel_) |
-                               (1UL << voltageChannel_);
+                               (1UL << widebandChannel_);
   adc_.cfg.mode = ADC_MODE_SINGLE_SCAN;
   adc_.cfg.trigger = ADC_TRIGGER_SOFTWARE;
   // ADC_Container's Arduino-core constructor selects the MCU's maximum
@@ -116,16 +117,16 @@ bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
   scanReadErrors_ = 0;
   latestAudioNative_ = 0;
   latestVolumeNative_ = 0;
-  latestVoltageNative_ = 0;
+  latestWidebandNative_ = 0;
   maximumGapUs_ = 0;
   rawSampleWrite_ = 0;
   rawSampleRead_ = 0;
   rawSampleSequence_ = 0;
   rawSampleTapDrops_ = 0;
   adcBusy_ = false;
-  completedWindowReady_ = false;
+  windowHead_ = windowCount_ = 0;
   volumeReady_ = false;
-  voltageReady_ = false;
+  widebandReady_ = false;
   resetWindow(0);
 
   if (!timer_.open() || !timer_.start()) {
@@ -151,7 +152,7 @@ bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
   Serial.print(F(","));
   Serial.print(volumeChannel_);
   Serial.print(F(","));
-  Serial.println(voltageChannel_);
+  Serial.println(widebandChannel_);
   return true;
 }
 
@@ -167,22 +168,30 @@ void A0AudioAcquisition::stop() {
     R_ADC_Close(&adc_.ctrl);
     adcOpen_ = false;
   }
-  completedWindowReady_ = false;
+  windowHead_ = windowCount_ = 0;
   Serial.println(F("A0_ACQ_STOP"));
 }
 
-bool A0AudioAcquisition::consumeWindow(Window& window) {
-  if (!completedWindowReady_) return false;
+void A0AudioAcquisition::discardWindows() {
   noInterrupts();
-  copyWindow(window, completedWindow_);
-  completedWindowReady_ = false;
+  windowCount_ = 0;
+  currentWindow_.sampleCount = 0;
+  interrupts();
+}
+
+bool A0AudioAcquisition::consumeWindow(Window& window) {
+  if (!windowCount_) return false;
+  noInterrupts();
+  copyWindow(window, completed_[windowHead_]);
+  windowHead_ = (windowHead_ + 1) % windowCapacity;
+  --windowCount_;
   interrupts();
   return true;
 }
 
-void A0AudioAcquisition::setRawSampleTapEnabled(bool enabled) {
+void A0AudioAcquisition::setRawSampleTap(RawSample* storage) {
   noInterrupts();
-  rawSampleTapEnabled_ = enabled;
+  rawSampleRing_ = storage;
   rawSampleWrite_ = 0;
   rawSampleRead_ = 0;
   rawSampleSequence_ = 0;
@@ -203,20 +212,19 @@ bool A0AudioAcquisition::consumeRawSample(RawSample& sample) {
   return true;
 }
 
-void A0AudioAcquisition::copyWindow(Window& destination,
+void A0AudioAcquisition::copyWindow(volatile Window& destination,
                                     const volatile Window& source) {
   destination.firstSampleUs = source.firstSampleUs;
   destination.sequence = source.sequence;
   destination.lastSampleUs = source.lastSampleUs;
   destination.sampleCount = source.sampleCount;
-  destination.timerTickCount = source.timerTickCount;
-  destination.droppedTimerTicks = source.droppedTimerTicks;
-  destination.minGapUs = source.minGapUs;
   destination.maxGapUs = source.maxGapUs;
   destination.minAdc = source.minAdc;
   destination.maxAdc = source.maxAdc;
   destination.sumAdc = source.sumAdc;
   destination.sumAdcSquared = source.sumAdcSquared;
+  destination.widebandSum = source.widebandSum;
+  destination.widebandSumSquared = source.widebandSumSquared;
   destination.nearLowCount = source.nearLowCount;
   destination.nearHighCount = source.nearHighCount;
 }
@@ -229,12 +237,11 @@ bool A0AudioAcquisition::volumeReading(uint16_t& reading) const {
   return true;
 }
 
-bool A0AudioAcquisition::voltageReading(uint16_t& reading) const {
-  if (!voltageReady_) return false;
+void A0AudioAcquisition::setCapture(DualAudioCapture* capture) {
   noInterrupts();
-  reading = latestVoltage_;
+  if (capture) scanStartedUs_ = capture->epochUs - 1;
+  capture_ = capture;
   interrupts();
-  return true;
 }
 
 void A0AudioAcquisition::timerCallback(timer_callback_args_t* args) {
@@ -259,6 +266,7 @@ void A0AudioAcquisition::onTimerTick() {
     return;
   }
   adcBusy_ = true;
+  if (capture_) scanStartedUs_ = micros();
   if (R_ADC_ScanStart(&adc_.ctrl) != FSP_SUCCESS) {
     adcBusy_ = false;
     ++scanReadErrors_;
@@ -270,13 +278,13 @@ void A0AudioAcquisition::onAdcScanComplete() {
   const uint32_t sampleUs = micros();
   uint16_t audioRaw = 0;
   uint16_t volumeRaw = 0;
-  uint16_t voltageRaw = 0;
+  uint16_t widebandRaw = 0;
   if (R_ADC_Read(&adc_.ctrl, static_cast<adc_channel_t>(audioChannel_),
                  &audioRaw) != FSP_SUCCESS ||
       R_ADC_Read(&adc_.ctrl, static_cast<adc_channel_t>(volumeChannel_),
                  &volumeRaw) != FSP_SUCCESS ||
-      R_ADC_Read(&adc_.ctrl, static_cast<adc_channel_t>(voltageChannel_),
-                 &voltageRaw) != FSP_SUCCESS) {
+      R_ADC_Read(&adc_.ctrl, static_cast<adc_channel_t>(widebandChannel_),
+                 &widebandRaw) != FSP_SUCCESS) {
     adcBusy_ = false;
     ++scanReadErrors_;
     ++droppedTimerTicks_;
@@ -287,23 +295,27 @@ void A0AudioAcquisition::onAdcScanComplete() {
   const uint16_t sample = audioRaw;
   latestAudioNative_ = audioRaw;
   latestVolumeNative_ = volumeRaw;
-  latestVoltageNative_ = voltageRaw;
+  latestWidebandNative_ = widebandRaw;
   latestVolume_ = nativeToTenBit(volumeRaw);
-  latestVoltage_ = nativeToTenBit(voltageRaw);
   volumeReady_ = true;
-  voltageReady_ = true;
+  widebandReady_ = true;
   ++totalSamples_;
 
-  if (rawSampleTapEnabled_) {
+  DualAudioCapture* capture = capture_;
+  if (capture && int32_t(scanStartedUs_ - capture->epochUs) >= 0) {
+    capture->accept(sampleUs, sampleUs - scanStartedUs_, audioRaw, widebandRaw, volumeRaw);
+  }
+
+  if (RawSample* ring = rawSampleRing_) {
     const uint16_t nextWrite = static_cast<uint16_t>(
         (rawSampleWrite_ + 1U) % rawSampleRingCapacity);
     const uint32_t sequence = ++rawSampleSequence_;
     if (nextWrite == rawSampleRead_) {
       ++rawSampleTapDrops_;
     } else {
-      rawSampleRing_[rawSampleWrite_].value = sample;
-      rawSampleRing_[rawSampleWrite_].sequence = sequence;
-      rawSampleRing_[rawSampleWrite_].timestampUs = sampleUs;
+      ring[rawSampleWrite_].value = sample;
+      ring[rawSampleWrite_].sequence = sequence;
+      ring[rawSampleWrite_].timestampUs = sampleUs;
       rawSampleWrite_ = nextWrite;
     }
   }
@@ -312,15 +324,12 @@ void A0AudioAcquisition::onAdcScanComplete() {
     resetWindow(sampleUs);
   } else if (sampleUs - currentWindow_.firstSampleUs >=
              measurementWindowMs * 1000UL) {
-    publishWindow(sampleUs);
+    publishWindow();
     resetWindow(sampleUs);
   }
 
   if (currentWindow_.sampleCount != 0) {
     const uint32_t gapUs = sampleUs - currentWindow_.lastSampleUs;
-    currentWindow_.minGapUs = currentWindow_.minGapUs == 0
-                                  ? gapUs
-                                  : min(currentWindow_.minGapUs, gapUs);
     currentWindow_.maxGapUs = max(currentWindow_.maxGapUs, gapUs);
     maximumGapUs_ = max(maximumGapUs_, gapUs);
   }
@@ -330,6 +339,8 @@ void A0AudioAcquisition::onAdcScanComplete() {
   currentWindow_.maxAdc = max(currentWindow_.maxAdc, sample);
   currentWindow_.sumAdc += sample;
   currentWindow_.sumAdcSquared += static_cast<uint32_t>(sample) * sample;
+  currentWindow_.widebandSum += widebandRaw;
+  currentWindow_.widebandSumSquared += static_cast<uint32_t>(widebandRaw) * widebandRaw;
   if (sample <= adcLowThreshold) ++currentWindow_.nearLowCount;
   if (sample >= adcHighThreshold) ++currentWindow_.nearHighCount;
 }
@@ -339,29 +350,30 @@ void A0AudioAcquisition::resetWindow(uint32_t firstSampleUs) {
   currentWindow_.firstSampleUs = firstSampleUs;
   currentWindow_.lastSampleUs = firstSampleUs;
   currentWindow_.sampleCount = 0;
-  currentWindow_.timerTickCount = 0;
-  currentWindow_.droppedTimerTicks = 0;
-  currentWindow_.minGapUs = 0;
   currentWindow_.maxGapUs = 0;
   currentWindow_.minAdc = nativeFullScale;
   currentWindow_.maxAdc = 0;
   currentWindow_.sumAdc = 0;
   currentWindow_.sumAdcSquared = 0;
+  currentWindow_.widebandSum = 0;
+  currentWindow_.widebandSumSquared = 0;
   currentWindow_.nearLowCount = 0;
   currentWindow_.nearHighCount = 0;
 }
 
-void A0AudioAcquisition::publishWindow(uint32_t nowUs) {
+void A0AudioAcquisition::publishWindow() {
   currentWindow_.sequence = ++completedWindowSequence_;
-  currentWindow_.timerTickCount = timerTicks_;
-  currentWindow_.droppedTimerTicks = droppedTimerTicks_;
   if (currentWindow_.sampleCount < minimumValidSamplesPerWindow) {
     ++incompleteWindows_;
     return;
   }
-  if (completedWindowReady_) ++droppedWindows_;
-  copyWindow(const_cast<Window&>(completedWindow_), currentWindow_);
-  completedWindowReady_ = true;
+  if (windowCount_ == windowCapacity) {
+    ++droppedWindows_;
+    windowHead_ = (windowHead_ + 1) % windowCapacity;
+    --windowCount_;
+  }
+  const uint8_t index = (windowHead_ + windowCount_) % windowCapacity;
+  copyWindow(completed_[index], currentWindow_);
+  ++windowCount_;
   ++publishedWindows_;
-  (void)nowUs;
 }

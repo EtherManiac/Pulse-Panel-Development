@@ -2,6 +2,7 @@
 #include "patterns/pattern.h"
 #include "audio/a0_audio_acquisition.h"
 #include "audio/a0_band_analysis.h"
+#include "audio/eq_blend.h"
 
 // Migrated from LED_CONTROLLER_copy_EQ. It is an amplitude/envelope meter,
 // not a frequency-band equalizer, so the new name describes its behavior.
@@ -28,13 +29,14 @@ class AudioLevelMeterPattern final : public Pattern {
   void reportBandAnalysisStatus() const;
   void setAppliedAttenuation(uint8_t attenuation);
   void resetTrackNormalization();
+  void finishBlendLog();
   void initializePalette();
   void selectNewTrackPalette();
-  bool startAcquisition(uint8_t volumePin, uint8_t voltagePin);
+  bool startAcquisition(uint8_t volumePin, uint8_t widebandPin);
   void stopAcquisition();
   bool acquisitionActive() const;
   bool volumeSliderReading(uint16_t& reading) const;
-  bool voltageMonitorReading(uint16_t& reading) const;
+  friend class AudioBandDiagnostic;
  private:
   void recordSample(uint16_t sample, uint32_t sampleUs);
   void recordAcquisitionWindow(const A0AudioAcquisition::Window& window,
@@ -81,6 +83,17 @@ class AudioLevelMeterPattern final : public Pattern {
   uint8_t analogPin_;
   uint8_t barMask_;
   A0AudioAcquisition acquisition_;
+  // Legacy 'e' traces and adaptive playback are mutually exclusive. The
+  // 't' test leaves the blend alive and uses its own paired capture.
+  struct TraceStorage {
+    A0AudioAcquisition::RawSample samples[A0AudioAcquisition::rawSampleRingCapacity];
+  };
+  static_assert(sizeof(EqBlend) <= sizeof(TraceStorage), "Check App 1 RAM budget");
+  union {
+    EqBlend blend_;
+    TraceStorage trace_;
+  };
+  bool bandTestActive_ = false;
   float dcEstimate_ = 2048.0f;
   float envelope_ = 0.0f;
   float displayEnvelope_ = 0.0f;

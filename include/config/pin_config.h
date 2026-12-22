@@ -17,6 +17,6 @@ constexpr uint8_t musicMakerModeButton = 4;
 // Event, Previous, Pause/Play, Next, and Mode indicator LEDs.
 constexpr uint8_t buttonLeds[5] = {5, 0, 8, 1, 10};
 constexpr int8_t volumeSlider = A1;
-constexpr int8_t powerSwitch = A2;
+constexpr int8_t widebandAudioInput = A2;
 constexpr int8_t audioAnalysisInput = A0;
 }  // namespace Pins

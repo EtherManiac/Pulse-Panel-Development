@@ -1,4 +1,5 @@
 #include "apps/runtime_apps.h"
+#include "apps/audio_band_diagnostic.h"
 
 #include <Arduino.h>
 #include <new>
@@ -88,20 +89,47 @@ void EqualizerEventApp::begin(AppContext& context) {
   visuals_.begin(audioMeterPlaylist(), context.panel, visualContext);
   tracks_.begin(context.audio, AudioConfig::trackCount);
   lastTrackSerial_ = tracks_.trackSerial();
-  audioMeter_->resetTrackNormalization();
   overlayEvents_.begin(context.panel, visualContext);
   overlaySelector_.reset();
-  if (!audioMeter_->startAcquisition(Pins::volumeSlider, Pins::powerSwitch)) {
+  if (!audioMeter_->startAcquisition(Pins::volumeSlider, Pins::widebandAudioInput)) {
     Serial.println(F("A0_ACQ_FALLBACK,analogRead_path"));
   }
+  if (lastTrackSerial_) audioMeter_->resetTrackNormalization();
 }
 
 void EqualizerEventApp::update(AppContext& context) {
+  // Transport input cancels the controlled track, then acts on the
+  // restored playlist. The Event overlay and Mode button remain available.
+  if (bandTest_) {
+    for (ControlButton button : {ControlButton::Previous, ControlButton::PausePlay,
+                                 ControlButton::Next}) {
+      if (context.buttons.changed(button) && context.buttons.pressed(button)) {
+        bandTest_->cancel();
+        bandTestPending_ = false;
+      }
+    }
+    if (bandTest_->cancelled()) finishBandTest(context);
+  }
+  if (bandTestPending_) {
+    bandTestPending_ = false;
+    // The board reserves 8 KiB for its heap and has little free static
+    // storage. Reserve one bounded workspace outside the sampling interval.
+    bandTest_ = new (std::nothrow) AudioBandDiagnostic;
+    if (!bandTest_) {
+      Serial.println(F("AUDIO_BAND_ERROR,workspace_unavailable"));
+    } else if (!bandTest_->begin(context, *audioMeter_)) {
+      delete bandTest_;
+      bandTest_ = nullptr;
+    }
+  }
   const bool diagnosticsEnabled =
       audioMeter_ != nullptr && audioMeter_->diagnosticsEnabled();
   const uint32_t frameStartedUs = diagnosticsEnabled ? micros() : 0;
-  updateMusicControls(context, tracks_);
-  tracks_.update();
+  if (!bandTest_) {
+    updateMusicControls(context, tracks_);
+    tracks_.update();
+    context.audioState.trackPlaying = context.audio.isPlaying();
+  }
   if (tracks_.trackSerial() != lastTrackSerial_ && !diagnosticTestActive_) {
     lastTrackSerial_ = tracks_.trackSerial();
     audioMeter_->resetTrackNormalization();
@@ -111,20 +139,23 @@ void EqualizerEventApp::update(AppContext& context) {
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
   visuals_.update(context.panel, visualContext);
+  if (bandTest_ && bandTest_->update(context, *audioMeter_)) finishBandTest(context);
   if (context.buttons.changed(ControlButton::Event) &&
       context.buttons.pressed(ControlButton::Event)) {
+    if (!bandTest_) audioMeter_->finishBlendLog();
     if (overlayEvents_.ready(context.nowMs)) {
       const OverlayEventPatternId id = overlaySelector_.chooseNext();
-      if (overlayEvents_.trigger(context.panel, visualContext, id)) {
+      if (overlayEvents_.trigger(context.panel, visualContext, id) && !bandTest_) {
         Serial.print(F("Equalizer overlay started: "));
         Serial.println(overlayEventPatternName(id));
       }
-    } else {
+    } else if (!bandTest_) {
       Serial.println(F("Equalizer overlay trigger ignored during dead time"));
     }
   }
   context.panel.beginEventFrame();
-  if (overlayEvents_.update(context.panel, visualContext)) {
+  if (overlayEvents_.update(context.panel, visualContext) && !bandTest_) {
+    audioMeter_->finishBlendLog();
     Serial.print(F("Equalizer overlay complete: "));
     Serial.println(overlayEventPatternName(overlayEvents_.activeId()));
   }
@@ -142,7 +173,16 @@ void EqualizerEventApp::update(AppContext& context) {
   }
 }
 
+void EqualizerEventApp::finishBandTest(AppContext& context, bool leaving) {
+  if (!bandTest_) return;
+  bandTest_->finish(context, *audioMeter_, leaving);
+  delete bandTest_;
+  bandTest_ = nullptr;
+}
+
 void EqualizerEventApp::stop(AppContext& context) {
+  bandTestPending_ = false;
+  finishBandTest(context, true);
   overlayEvents_.cancel();
   abortDiagnosticTest();
   if (audioMeter_ != nullptr) {
@@ -158,13 +198,23 @@ void EqualizerEventApp::handleA0DiagnosticsCommand(
     Serial.println(F("A0 diagnostics unavailable until App 1 has started."));
     return;
   }
+  if (bandTest_ || bandTestPending_) {
+    if (command == A0DiagnosticsCommand::Disable || command == A0DiagnosticsCommand::Reset) {
+      if (bandTest_) bandTest_->cancel();
+      bandTestPending_ = command == A0DiagnosticsCommand::Reset;
+    } else if (bandTest_) {
+      bandTest_->status();
+    }
+    return;
+  }
+  audioMeter_->finishBlendLog();
   switch (command) {
     case A0DiagnosticsCommand::Enable:
-      Serial.println(F("A0_DIAG_TEST_BEGIN"));
-      audioMeter_->startDiagnostics();
-      diagnosticTestPending_ = true;
-      diagnosticTestActive_ = false;
-      diagnosticTestCompletePending_ = false;
+      if (audioMeter_->diagnosticsEnabled()) {
+        Serial.println(F("AUDIO_BAND_ERROR,stop_eq_trace_first"));
+      } else {
+        bandTestPending_ = true;
+      }
       break;
     case A0DiagnosticsCommand::Disable:
       abortDiagnosticTest();
@@ -228,7 +278,7 @@ void EqualizerEventApp::handleA0DiagnosticsCommand(
 }
 
 bool EqualizerEventApp::diagnosticVolumeOverrideActive() const {
-  return diagnosticTestActive_;
+  return diagnosticTestActive_ || bandTest_ != nullptr;
 }
 
 bool EqualizerEventApp::audioAcquisitionActive() const {
@@ -237,11 +287,6 @@ bool EqualizerEventApp::audioAcquisitionActive() const {
 
 bool EqualizerEventApp::volumeSliderReading(uint16_t& reading) const {
   return audioMeter_ != nullptr && audioMeter_->volumeSliderReading(reading);
-}
-
-bool EqualizerEventApp::voltageMonitorReading(uint16_t& reading) const {
-  return audioMeter_ != nullptr &&
-         audioMeter_->voltageMonitorReading(reading);
 }
 
 void EqualizerEventApp::resetTrackNormalization() {

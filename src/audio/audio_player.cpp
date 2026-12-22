@@ -105,6 +105,40 @@ bool AudioPlayer::play(const char* filename) {
   return player_.startPlayingFile(filename);
 }
 
+void AudioPlayer::bookmark(Bookmark& saved) {
+  if (!initialized_ || !player_.currentTrack) return;
+  snprintf(saved.name, sizeof(saved.name), "%s", player_.currentTrack.name());
+  saved.position = player_.currentTrack.position();
+  saved.seconds = player_.decodeTime();
+  saved.paused = player_.paused();
+}
+
+bool AudioPlayer::resume(const Bookmark& saved) {
+  if (!saved.name[0]) return true;
+  if (!initialized_) return false;
+  stop();
+  // Resume at the SD read cursor. The VS1053 cannot recover its previous
+  // compressed-data buffer, so the decoder will resync at the next frame.
+  player_.currentTrack = SD.open(saved.name);
+  if (!player_.currentTrack || !player_.currentTrack.seek(saved.position)) {
+    player_.currentTrack.close();
+    return false;
+  }
+  player_.sciWrite(VS1053_REG_MODE, VS1053_MODE_SM_LINE1 |
+                   VS1053_MODE_SM_SDINEW | VS1053_MODE_SM_LAYER12);
+  player_.sciWrite(VS1053_REG_WRAMADDR, 0x1e29);
+  player_.sciWrite(VS1053_REG_WRAM, 0);
+  player_.sciWrite(VS1053_REG_DECODETIME, saved.seconds);
+  player_.sciWrite(VS1053_REG_DECODETIME, saved.seconds);
+  player_.playingMusic = !saved.paused;
+  update();
+  return true;
+}
+
+uint16_t AudioPlayer::volumeRegister() {
+  return initialized_ ? player_.sciRead(VS1053_REG_VOLUME) : 0xffff;
+}
+
 void AudioPlayer::prepareSample(Sample& sample, const char* filename) {
   if (!initialized_) return;
   sample.file = SD.open(filename);

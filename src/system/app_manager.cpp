@@ -132,10 +132,6 @@ bool AppManager::app1VolumeSliderReading(uint16_t& reading) const {
   return activeIndex_ == 0 && equalizerEvent_.volumeSliderReading(reading);
 }
 
-bool AppManager::app1VoltageMonitorReading(uint16_t& reading) const {
-  return activeIndex_ == 0 && equalizerEvent_.voltageMonitorReading(reading);
-}
-
 void AppManager::updateButtonLeds() {
   // Simon owns the physical button LEDs for its state-specific feedback.
   if (activeIndex_ == 4) return;

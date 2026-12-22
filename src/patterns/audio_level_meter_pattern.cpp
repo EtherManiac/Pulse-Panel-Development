@@ -1,43 +1,60 @@
 #include "patterns/audio_level_meter_pattern.h"
 
 #include <math.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 
 namespace {
-// App 1 renderer tuning only. Audio acquisition and normalization use their
-// existing constants and are deliberately not coupled to these values.
-constexpr float visualGain = 1.0f;
-constexpr float visualGamma = 0.85f;
+using EqBlendConfig::visualGain;
+using EqBlendConfig::visualGamma;
+using EqBlendConfig::visualRiseTauSeconds;
+using EqBlendConfig::visualFallTauSeconds;
+
+// Compute N * sum(x^2) - sum(x)^2 exactly before converting to float.
+// Subtracting two float powers near the DC bias loses quiet detail.
+float windowRms(uint32_t sum, uint32_t squares, uint16_t count) {
+  const uint64_t variance = uint64_t(count) * squares - uint64_t(sum) * sum;
+  return sqrtf(static_cast<float>(variance)) / count;
+}
+
 constexpr float channelWeightVariation = 0.30f;
 constexpr float channelWeightTransitionSeconds = 0.250f;
 constexpr float transientThresholdPerSecond = 0.45f;
 constexpr float transientDeadbandPerSecond = 0.15f;
 constexpr uint32_t transientRefractoryUs = 250000UL;
-constexpr float visualRiseTauSeconds = 0.025f;
-constexpr float visualFallTauSeconds = 0.100f;
 constexpr float derivativeTauSeconds = 0.060f;
 constexpr float derivativeFullScalePerSecond = 3.0f;
-constexpr uint8_t paletteStopCount = 5;
+// Some gradients get a contrasting accent on LED 5. A zero entry
+// skips that stop and preserves the original 0-15% interpolation.
+constexpr uint8_t paletteStopCount = 7;
 constexpr uint8_t paletteCount = 8;
-constexpr uint8_t paletteStopPositions[paletteStopCount] = {0, 18, 40, 70, 100};
-const CRGB paletteStops[paletteCount][paletteStopCount] = {
-    {CRGB(0x18, 0x38, 0xD8), CRGB(0x00, 0xB8, 0xFF), CRGB(0x00, 0xE8, 0x79), CRGB(0xB8, 0xFF, 0x28), CRGB(0xE8, 0xFF, 0xFF)},
-    {CRGB(0xC9, 0x00, 0x50), CRGB(0xFF, 0x25, 0x00), CRGB(0xFF, 0x88, 0x00), CRGB(0xFF, 0xE0, 0x00), CRGB(0xFF, 0xF0, 0xB0)},
-    {CRGB(0x25, 0x35, 0xFF), CRGB(0x79, 0x30, 0xE8), CRGB(0xE0, 0x00, 0xFF), CRGB(0xFF, 0x39, 0x95), CRGB(0xFF, 0xE2, 0xFF)},
-    {CRGB(0x14, 0x28, 0xC8), CRGB(0x00, 0x7C, 0xFF), CRGB(0x00, 0xE5, 0xE5), CRGB(0x9C, 0xFF, 0xEF), CRGB(0xF0, 0xFF, 0xFF)},
-    {CRGB(0x54, 0x20, 0xD0), CRGB(0xE0, 0x20, 0xA0), CRGB(0xFF, 0x40, 0x50), CRGB(0xFF, 0x9B, 0x20), CRGB(0xFF, 0xE6, 0xA0)},
-    {CRGB(0x00, 0x6B, 0x50), CRGB(0x00, 0xC9, 0x34), CRGB(0x8E, 0xEB, 0x00), CRGB(0xE8, 0xFF, 0x35), CRGB(0xF8, 0xFF, 0xD1)},
-    {CRGB(0x9E, 0x16, 0x00), CRGB(0xE6, 0x4C, 0x00), CRGB(0xFF, 0xB0, 0x00), CRGB(0xFF, 0xE2, 0x34), CRGB(0xFF, 0xF8, 0xDC)},
-    {CRGB(0x16, 0x38, 0xE8), CRGB(0x00, 0xA8, 0xFF), CRGB(0x98, 0x26, 0xFF), CRGB(0xFF, 0x14, 0x93), CRGB(0xFF, 0xBF, 0xEA)},
+constexpr uint8_t paletteStopPositions[paletteStopCount] = {0, 6, 15, 30, 48, 68, 100};
+constexpr CRGB paletteStops[paletteCount][paletteStopCount] = {
+    // Neon night: cobalt, bright aqua, electric violet and hot pink
+    {0x1800BC, 0x00FFD4, 0x004AFF, 0x8400FA, 0xFF0084, 0xFF462B, 0xFFD484},
+    // Magenta through cherry red to amber
+    {0xA500AD, 0x000000, 0xE00063, 0xFF1900, 0xFF8900, 0xFFE000, 0xFFF0B0},
+    // Sunset: gold at the base, then scarlet, raspberry and deep plum
+    {0xFFDF00, 0xFF3700, 0xE90022, 0xFF007E, 0x9000B8, 0xEA52FF, 0xFFE4E7},
+    // Jade ice: chartreuse, emerald, deep teal and frosted mint
+    {0xD1FF00, 0x00FF57, 0x008C61, 0x00EFBC, 0xB4FFE8, 0x18DADC, 0xF2FFFF},
+    // Purple through pink and coral to tangerine
+    {0x5420D0, 0x000000, 0xD510BC, 0xFF2555, 0xFF730A, 0xFFB420, 0xFFE6A0},
+    // Teal through emerald and chartreuse to lemon
+    {0x00739B, 0x000000, 0x00BF86, 0x1ADC1C, 0xB2EF00, 0xFFDC28, 0xF8FFD1},
+    // Crimson through orange and gold to lime
+    {0xB5002A, 0x000000, 0xEF4900, 0xFFB000, 0xA8F900, 0xE9FF58, 0xFFF8DC},
+    // Tropical: punch pink, tangerine, lemon, lime and turquoise
+    {0xFF0088, 0xFF6600, 0xFFE000, 0x78F000, 0x00DE9D, 0x56FFDD, 0xFFEBAD},
 };
 }
 
 AudioLevelMeterPattern::AudioLevelMeterPattern(uint8_t analogPin, uint8_t barMask)
-    : analogPin_(analogPin), barMask_(barMask) {}
+    : analogPin_(analogPin), barMask_(barMask), blend_{} {}
 
 void AudioLevelMeterPattern::begin(LedPanel& panel, const VisualContext&) {
-  diagnosticsEnabled_ = false;
+  if (diagnosticsEnabled_) stopDiagnostics();
   diagnosticsHeaderPending_ = false;
   diagnosticsHeaderOffset_ = 0;
   diagnosticsHasLastSample_ = false;
@@ -83,36 +100,38 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
   A0AudioAcquisition::Window window;
   bool audioWindowValid = false;
 
+  const bool adaptive = acquisition_.active() && !diagnosticsEnabled_ && !bandTestActive_;
   if (acquisition_.active()) {
-    // The timer and ADC callbacks do all acquisition work. The render loop
-    // only consumes a completed 20 ms summary; it never calls analogRead().
-    const bool hasWindow = acquisition_.consumeWindow(window) &&
-                           window.sampleCount != 0;
-    if (hasWindow) {
+    updateVolumeCompensation(context.audio.appliedAttenuation);
+    for (uint8_t i = 0; i < A0AudioAcquisition::windowCapacity; ++i) {
+      if (!acquisition_.consumeWindow(window)) break;
       audioWindowValid = true;
       nowUs = window.lastSampleUs;
-      sampleNative = static_cast<uint16_t>(window.sumAdc / window.sampleCount);
-      const double mean = static_cast<double>(window.sumAdc) /
-                        static_cast<double>(window.sampleCount);
-      double variance = static_cast<double>(window.sumAdcSquared) /
-                      static_cast<double>(window.sampleCount) - mean * mean;
-      if (variance < 0.0) variance = 0.0;
-      rawRms = static_cast<float>(sqrt(variance));
-      updateVolumeCompensation(context.audio.appliedAttenuation);
-      updateNoiseFloor(rawRms, window.lastSampleUs, context.audio.trackPlaying);
-      compensatedRms = applyNoiseCompensation(rawRms, context.audio.trackPlaying);
-      envelope = updateEnvelope(compensatedRms, window.lastSampleUs);
-      const float volumeEnvelope = updateVolumeEnvelope(compensatedRms *
-                                                       volumeCompensationFactor_,
-                                                       window.lastSampleUs);
-      learnTrackReference(volumeEnvelope, window.lastSampleUs,
-                        context.audio.trackPlaying);
-      normalized = constrain(volumeEnvelope / trackReference_, 0.0f, 1.0f);
-      updateAudioDerivative(normalized, window.lastSampleUs, true);
-      if (diagnosticsEnabled_) {
-        recordAcquisitionWindow(window, rawRms, compensatedRms, envelope,
-                              volumeEnvelope, normalized);
+      const uint16_t count = window.sampleCount;
+      const float mean = float(window.sumAdc) / count;
+      rawRms = windowRms(window.sumAdc, window.sumAdcSquared, count);
+      if (adaptive) {
+        normalized = blend_.process(nowUs, context.audio.trackPlaying,
+            volumeCompensationFactor_, mean, rawRms, float(window.widebandSum) / count,
+            windowRms(window.widebandSum, window.widebandSumSquared, count),
+            visualHeight_ / LedConfig::ledsPerBar);
+        if (context.audio.trackPlaying && !blend_.targetUpdated()) continue;
+      } else {
+        // Preserve the A0 processing columns of both controlled tests.
+        dcEstimate_ += 0.10f * (mean - dcEstimate_);
+        updateNoiseFloor(rawRms, nowUs, context.audio.trackPlaying);
+        compensatedRms = applyNoiseCompensation(rawRms, context.audio.trackPlaying);
+        envelope = updateEnvelope(compensatedRms, nowUs);
+        const float volumeEnvelope = updateVolumeEnvelope(
+            compensatedRms * volumeCompensationFactor_, nowUs);
+        learnTrackReference(volumeEnvelope, nowUs, context.audio.trackPlaying);
+        normalized = constrain(volumeEnvelope / trackReference_, 0.0f, 1.0f);
+        if (diagnosticsEnabled_) {
+          recordAcquisitionWindow(window, rawRms, compensatedRms, envelope,
+                                  volumeEnvelope, normalized);
+        }
       }
+      updateAudioDerivative(normalized, nowUs, true);
       normalizedAudio_ = normalized;
     }
   } else {
@@ -139,13 +158,8 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
 
   if (acquisition_.active() && !audioWindowValid && derivativeHasSample_ &&
       nowUs - derivativeLastSampleUs_ > 200000UL) {
+    normalizedAudio_ = 0;
     resetVisualMotion();
-  }
-
-  if (acquisition_.active()) {
-    // RMS is calculated from x - mean(x), so the measured DC bias is removed
-    // per window rather than replaced by a hardcoded voltage offset.
-    dcEstimate_ += 0.10f * (static_cast<float>(sampleNative) - dcEstimate_);
   }
 
   // Keep paused-state blanking as a display policy, not as part of signal
@@ -157,7 +171,7 @@ bool AudioLevelMeterPattern::update(LedPanel& panel, const VisualContext& contex
   lastTrackPlaying_ = context.audio.trackPlaying;
   updateDisplayFromAmplitude(panel, context,
                              context.audio.trackPlaying ? normalizedAudio_ : 0.0f);
-  (void)nowUs;
+  if (adaptive) blend_.serviceLog(visualHeight_ / LedConfig::ledsPerBar);
   return false;
 }
 
@@ -330,9 +344,11 @@ void AudioLevelMeterPattern::learnTrackReference(float volumeEnvelope,
 
 void AudioLevelMeterPattern::updateDisplayFromAmplitude(
     LedPanel& panel, const VisualContext& context, float amplitude) {
-  // Renderer-only mapping. This never feeds back into adaptive normalization.
+  // Only normal music playback follows the beat grid and its height trim.
+  const float trim = acquisition_.active() && !diagnosticsEnabled_ && !bandTestActive_
+                         ? blend_.heightGain() : 1.0f;
   amplitude = constrain(amplitude, 0.0f, 1.0f);
-  targetVisualHeight_ = constrain(powf(amplitude, visualGamma) * visualGain *
+  targetVisualHeight_ = constrain(powf(amplitude, visualGamma) * visualGain * trim *
                                       LedConfig::ledsPerBar,
                                   0.0f,
                                   static_cast<float>(LedConfig::ledsPerBar));
@@ -503,7 +519,11 @@ void AudioLevelMeterPattern::updateAudioDerivative(float normalized,
 }
 
 void AudioLevelMeterPattern::startDiagnostics() {
-  diagnosticsEnabled_ = true;
+  if (!diagnosticsEnabled_) {
+    blend_.finishLog();
+    new (&trace_) TraceStorage{};
+    diagnosticsEnabled_ = true;
+  }
   resetEnvelopeCalibration();
   envelope_ = 0.0f;
   displayEnvelope_ = 0.0f;
@@ -523,7 +543,7 @@ void AudioLevelMeterPattern::startDiagnostics() {
   bandNoiseSampleCount_ = 0;
   bandNoiseLocked_ = false;
   for (float& value : bandNoiseFloor_) value = 0.0f;
-  if (bandAnalysisEnabled_) acquisition_.setRawSampleTapEnabled(true);
+  if (diagnosticsEnabled_ && bandAnalysisEnabled_) acquisition_.setRawSampleTap(trace_.samples);
   resetDiagnosticWindow(diagnosticsStartedMs_);
   writeDiagnosticHeader();
   if (envelopeTraceEnabled_) writeEnvelopeTraceHeader();
@@ -545,8 +565,13 @@ void AudioLevelMeterPattern::stopDiagnostics() {
     Serial.print(F(",sample_drops,"));
     Serial.println(acquisition_.rawSampleTapDrops());
   }
-  acquisition_.setRawSampleTapEnabled(false);
+  acquisition_.setRawSampleTap(nullptr);
+  new (&blend_) EqBlend{};
   diagnosticsEnabled_ = false;
+  acquisition_.discardWindows();
+  blend_.startTrack(micros(), false);
+  normalizedAudio_ = 0;
+  resetVisualMotion();
   diagnosticsHeaderPending_ = false;
   diagnosticsHeaderOffset_ = 0;
   diagnosticsHasLastSample_ = false;
@@ -570,7 +595,7 @@ void AudioLevelMeterPattern::resetDiagnostics() {
   bandNoiseSampleCount_ = 0;
   bandNoiseLocked_ = false;
   for (float& value : bandNoiseFloor_) value = 0.0f;
-  if (bandAnalysisEnabled_) acquisition_.setRawSampleTapEnabled(true);
+  if (diagnosticsEnabled_ && bandAnalysisEnabled_) acquisition_.setRawSampleTap(trace_.samples);
   if (diagnosticsEnabled_) writeDiagnosticHeader();
 }
 
@@ -607,10 +632,10 @@ void AudioLevelMeterPattern::setBandAnalysisEnabled(bool enabled) {
   bandAnalysisEnabled_ = enabled;
   bandTraceHeaderPending_ = enabled && bandTraceEnabled_ && diagnosticsEnabled_;
   if (!enabled) {
-    acquisition_.setRawSampleTapEnabled(false);
+    acquisition_.setRawSampleTap(nullptr);
   } else if (diagnosticsEnabled_) {
     bandAnalysis_.reset();
-    acquisition_.setRawSampleTapEnabled(true);
+    acquisition_.setRawSampleTap(trace_.samples);
   }
   Serial.print(F("A0_EQ_ANALYSIS,"));
   Serial.println(enabled ? F("ON") : F("OFF"));
@@ -656,7 +681,12 @@ void AudioLevelMeterPattern::setAppliedAttenuation(uint8_t attenuation) {
 
 void AudioLevelMeterPattern::resetTrackNormalization() {
   clearTrackNormalization();
+  normalizedAudio_ = 0;
   resetVisualMotion();
+  if (!diagnosticsEnabled_ && !bandTestActive_ && acquisition_.active()) {
+    acquisition_.discardWindows();
+    blend_.startTrack(micros());
+  }
 }
 
 void AudioLevelMeterPattern::initializePalette() {
@@ -675,11 +705,18 @@ void AudioLevelMeterPattern::selectNewTrackPalette() {
 }
 
 bool AudioLevelMeterPattern::startAcquisition(uint8_t volumePin,
-                                              uint8_t voltagePin) {
-  return acquisition_.begin(analogPin_, volumePin, voltagePin);
+                                              uint8_t widebandPin) {
+  return acquisition_.begin(analogPin_, volumePin, widebandPin);
 }
 
-void AudioLevelMeterPattern::stopAcquisition() { acquisition_.stop(); }
+void AudioLevelMeterPattern::finishBlendLog() {
+  if (!diagnosticsEnabled_) blend_.finishLog();
+}
+
+void AudioLevelMeterPattern::stopAcquisition() {
+  finishBlendLog();
+  acquisition_.stop();
+}
 
 bool AudioLevelMeterPattern::acquisitionActive() const {
   return acquisition_.active();
@@ -687,10 +724,6 @@ bool AudioLevelMeterPattern::acquisitionActive() const {
 
 bool AudioLevelMeterPattern::volumeSliderReading(uint16_t& reading) const {
   return acquisition_.volumeReading(reading);
-}
-
-bool AudioLevelMeterPattern::voltageMonitorReading(uint16_t& reading) const {
-  return acquisition_.voltageReading(reading);
 }
 
 void AudioLevelMeterPattern::recordSample(uint16_t sample, uint32_t sampleUs) {
@@ -1156,8 +1189,8 @@ void AudioLevelMeterPattern::writeDiagnosticHeader() {
       "A0_ACQ_CSV,elapsed_ms,target_hz,native_bits,native_full_scale,"
       "total_samples,timer_ticks,"
       "dropped_timer_ticks,published_windows,incomplete_windows,"
-      "dropped_windows,max_gap_us,volume_ready,voltage_ready,"
-      "last_audio_native,last_volume_native,last_voltage_native,"
+      "dropped_windows,max_gap_us,volume_ready,wideband_ready,"
+      "last_audio_native,last_volume_native,last_wideband_native,"
       "scan_read_errors,display_updates,display_saturated_updates\n"
       "A0_EQ_V1_SUMMARY_CSV,elapsed_ms,test_stage,attenuation,band_windows,"
       "valid_windows,gaps,raw_30_80_x100,raw_80_160_x100,raw_160_320_x100,"
@@ -1339,7 +1372,6 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
   }
 
   uint16_t volumeReading = 0;
-  uint16_t voltageReading = 0;
   const int acquisitionWritten = snprintf(
       row, sizeof(row),
       "A0_ACQ,%lu,%u,%u,%u,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%u,%u,%u,%u,%u,%lu,%lu\n",
@@ -1355,10 +1387,10 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
       static_cast<unsigned long>(acquisition_.droppedWindows()),
       static_cast<unsigned long>(acquisition_.maximumGapUs()),
       static_cast<unsigned int>(acquisition_.volumeReading(volumeReading)),
-      static_cast<unsigned int>(acquisition_.voltageReading(voltageReading)),
+      static_cast<unsigned int>(acquisition_.widebandReady()),
       static_cast<unsigned int>(acquisition_.latestAudioNative()),
       static_cast<unsigned int>(acquisition_.latestVolumeNative()),
-      static_cast<unsigned int>(acquisition_.latestVoltageNative()),
+      static_cast<unsigned int>(acquisition_.latestWidebandNative()),
       static_cast<unsigned long>(acquisition_.scanReadErrors()),
       static_cast<unsigned long>(diagnosticsDisplayCount_),
       static_cast<unsigned long>(diagnosticsSaturatedDisplayCount_));
@@ -1374,7 +1406,6 @@ void AudioLevelMeterPattern::reportDiagnostics(uint32_t nowMs,
 
 void AudioLevelMeterPattern::reportAcquisitionStatus(uint32_t nowMs) const {
   uint16_t volumeReading = 0;
-  uint16_t voltageReading = 0;
   Serial.print(F("A0_ACQ_STATUS,"));
   Serial.print(nowMs);
   Serial.print(F(",active,"));
@@ -1401,12 +1432,12 @@ void AudioLevelMeterPattern::reportAcquisitionStatus(uint32_t nowMs) const {
   Serial.print(acquisition_.latestAudioNative());
   Serial.print(F(",volume_native,"));
   Serial.print(acquisition_.latestVolumeNative());
-  Serial.print(F(",voltage_native,"));
-  Serial.print(acquisition_.latestVoltageNative());
+  Serial.print(F(",wideband_native,"));
+  Serial.print(acquisition_.latestWidebandNative());
   Serial.print(F(",volume_ready,"));
   Serial.print(acquisition_.volumeReading(volumeReading) ? 1 : 0);
-  Serial.print(F(",voltage_ready,"));
-  Serial.println(acquisition_.voltageReading(voltageReading) ? 1 : 0);
+  Serial.print(F(",wideband_ready,"));
+  Serial.println(acquisition_.widebandReady() ? 1 : 0);
 }
 
 CRGB AudioLevelMeterPattern::colorForHeight(uint16_t position) const {
@@ -1422,16 +1453,19 @@ CRGB AudioLevelMeterPattern::paletteColor(uint16_t position) const {
   const uint16_t percent = static_cast<uint16_t>(
       static_cast<uint32_t>(bounded) * 100U /
       (LedConfig::ledsPerBar - 1U));
+  const auto& colors = paletteStops[paletteIndex_ % paletteCount];
   uint8_t stop = 0;
-  while (stop + 1U < paletteStopCount - 1U &&
-         percent > paletteStopPositions[stop + 1U]) ++stop;
+  uint8_t next = colors[1] ? 1 : 2;
+  while (next < paletteStopCount - 1U && percent > paletteStopPositions[next]) {
+    stop = next++;
+  }
   const uint8_t startPercent = paletteStopPositions[stop];
-  const uint8_t endPercent = paletteStopPositions[stop + 1U];
+  const uint8_t endPercent = paletteStopPositions[next];
   const uint8_t fraction = static_cast<uint8_t>(
       (static_cast<uint16_t>(percent - startPercent) * 255U) /
       (endPercent - startPercent));
-  const CRGB& first = paletteStops[paletteIndex_ % paletteCount][stop];
-  const CRGB& second = paletteStops[paletteIndex_ % paletteCount][stop + 1U];
+  const CRGB& first = colors[stop];
+  const CRGB& second = colors[next];
   return CRGB(static_cast<uint8_t>(first.r +
                                    ((static_cast<int16_t>(second.r) - first.r) *
                                     fraction) / 255),

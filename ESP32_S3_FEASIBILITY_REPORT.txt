@@ -1,0 +1,1500 @@
+PULSE PANEL REVIVAL
+ESP32-S3 FEASIBILITY INVESTIGATION
+==============================================================================
+Arduino UNO R4 WiFi                                      December 19, 2026
+Firmware examined             full_system build of December 18, 2026, 4:33 PM
+Scope                         Architecture and resource assessment
+
+RECOMMENDATION
+
+Keep the five existing applications running on the Renesas RA4M1. Pursue
+conventional memory optimization first. Reserve the ESP32-S3 primarily for
+wireless functionality, storage management and future computationally
+demanding features.
+
+The ESP32-S3 is usable as a secondary processor. The most significant finding
+is that the hidden Guitar Hero calibration feature alone reserves over 25% of
+the Arduino's total SRAM, even when another application is running.
+
+Investigation method
+--------------------
+The investigation was read-only. It used existing project sources, compiled
+artifacts, installed framework sources and published documentation. No build,
+upload, hardware change or Git operation that altered the working tree was
+performed for the investigation. This text file was saved afterward at the
+owner's request.
+
+Evidence and units
+------------------
+Measured values come from the existing firmware artifacts. Reconstructed
+sizes use compiled offsets checked against source declarations. Estimates
+are planning figures for unbuilt alternatives. Transfer times are calculated
+limits. Runtime CPU load, free heap, peak stack and radio throughput were not
+measured. Exact memory figures are given in bytes where available. KiB and
+MiB use powers of 1024. KB/s in serial bandwidth tables uses 1000 bytes/s.
+Numbered references are collected at the end of the report.
+
+CONTENTS
+
+  1. Executive summary
+  2. Existing resource utilization
+  3. ESP32-S3 hardware and communication limitations
+  4. Individual application offloading assessment
+  5. Shared subsystem offloading assessment
+  6. Ranked offloading candidates
+  7. Future wireless functionality
+  8. Wireless SD card management
+  9. Conventional memory optimization versus ESP32 offloading
+ 10. Recommended incremental implementation strategy
+ 11. Remaining uncertainties
+ 12. Overall recommendation
+     Project evidence and external references
+
+
+1. EXECUTIVE SUMMARY
+==============================================================================
+
+The UNO R4 WiFi contains considerably more computing capability than Pulse
+Panel currently uses. The two processors have independent memory and
+peripheral systems. The RA4M1 cannot directly allocate ESP32 memory.
+
+Resource                    Renesas RA4M1            ESP32-S3
+--------------------------  -----------------------  -----------------------
+Architecture                Arm Cortex-M4            Xtensa LX7
+CPU cores                   1                        2
+Maximum clock               48 MHz                   240 MHz
+SRAM                        32 KB                    512 KB
+Physical program flash      256 KB                   8 MB
+External PSRAM              None                     None
+Wi-Fi                       Through ESP32            Native
+Bluetooth LE                Through ESP32            Native
+
+Hardware specifications are verified against Arduino and Espressif
+documentation [1-3]. The capacities above are physical totals.
+
+Principal findings
+------------------
+  - Custom code can execute on the ESP32.
+  - The processors can communicate without additional wiring.
+  - Custom ESP32 services could preserve USB operation if the bridge firmware
+    is carefully maintained.
+  - The ESP32 has no existing direct connection to the Music Maker SD card
+    or LED panel. It can manage files indirectly through the RA4M1.
+  - Wireless control and a browser interface are feasible. Stock firmware
+    may be sufficient for a first implementation.
+  - Audio analysis is feasible with a carefully chosen data rate.
+  - The ESP32 could relieve RAM pressure, but simpler alternatives exist.
+  - A complete dual-processor conversion is not justified at present.
+
+Recommended priorities
+----------------------
+  1. Recover approximately 6-10 KB of Renesas SRAM through local changes.
+  2. Recover flash through chart compression and diagnostic separation.
+  3. Introduce wireless remote control with the existing connectivity firmware.
+  4. Investigate SD management in a dedicated maintenance mode.
+  5. Consider custom ESP32 firmware when a feature benefits enough from
+     independent execution to justify maintaining a second firmware project.
+
+
+2. EXISTING RESOURCE UTILIZATION
+==============================================================================
+
+2.1 Verified firmware memory consumption
+---------------------------------------
+The existing firmware.elf, firmware.map and firmware.bin under
+.pio/build/full_system/ correspond to the latest equalizer palette revision
+at the time of inspection. The investigation also examined the installed
+linker script, symbol tables, section sizes and constructor machine code.
+
+PlatformIO-reported utilization
+
+Resource          Used              Physical capacity      Utilization
+----------------  ----------------  ---------------------  -----------
+SRAM              23,092 B          32,768 B                   70.5%
+Flash            196,896 B         262,144 B                   75.1%
+
+Actual SRAM layout
+
+Allocation                                                Bytes
+--------------------------------------------------------  --------
+Initialized data                                              596
+Uninitialized static data                                  22,468
+No-initialization section                                      28
+Alignment                                                       4
+Reserved heap                                               8,192
+Reserved stack                                              1,024
+Interrupt vector table                                        256
+Remaining linker space                                        200
+--------------------------------------------------------  --------
+Total                                                      32,768
+
+Only 200 bytes of additional static allocation space remain under the
+existing linker configuration. The reserved heap provides dynamic allocation
+space. An additional substantial permanent buffer is likely to cause a
+linker failure.
+
+The linked _sbrk heap expansion routine does not visibly enforce a stack
+boundary in its machine code. Successful heap allocation alone cannot prove
+that sufficient stack space remains. The actual peak stack and heap use are
+unknown.
+
+The application starts at address 0x4000. The linker reserves the first
+16 KiB for the bootloader.
+
+Flash allocation                                          Bytes
+--------------------------------------------------------  --------
+Physical flash                                            262,144
+Bootloader reservation                                     16,384
+Application capacity                                      245,760
+Existing application                                      196,896
+Remaining application flash                                48,864
+
+Actual application flash utilization is approximately 80.1%. Networking
+functionality could consume a significant portion of the remaining capacity.
+
+
+2.2 Largest SRAM consumers
+--------------------------
+The largest individual compiled object is systemRunner, occupying 16,136
+bytes. It contains the application manager, five application objects and
+most shared hardware infrastructure. The Equalizer meter is separate.
+
+Application-specific permanent SRAM, reconstructed from compiled offsets
+
+Application                       Bytes       Share of physical SRAM
+--------------------------------  ----------  ----------------------
+App 1 - Equalizer                      3,644            11.1%
+App 2 - Playlist                       1,724             5.3%
+App 3 - Event Mode                       704             2.1%
+App 4 - Guitar Hero                    9,164            28.0%
+App 5 - Simon Says                        84             0.3%
+--------------------------------  ----------  ----------------------
+Total                                 15,320            46.8%
+
+The Equalizer figure includes the separate 2,592-byte audio meter object.
+The totals exclude dynamically allocated diagnostic workspaces, open SD
+files and shared hardware resources.
+
+Largest identifiable consumers
+
+Allocation                             SRAM       Observation
+-------------------------------------  ---------  --------------------------
+Guitar Hero calibration press log       8,192 B   Reserved continuously
+LED pixel buffers and ownership mask    3,000 B   Shared rendering
+Equalizer audio meter                   2,592 B   Acquisition and analysis
+Two music shuffle arrays                1,200 B   600 bytes each
+USB serial UART object                  1,196 B   Arduino framework
+Two overlay animation objects             656 B   Apps 1 and 2
+SD sector cache                           512 B   Shared filesystem
+C library locale object                   364 B   Framework
+FastLED controller data                   256 B   Framework
+Guitar Hero calibration match array       216 B   Reserved continuously
+SPI object                                204 B   Shared hardware
+
+Some entries are contained within the application totals. Do not add these
+figures to the application totals again.
+
+
+2.3 Memory consumed by inactive applications
+-------------------------------------------
+AppManager permanently constructs all five applications. Only one actively
+executes at a time. The other applications retain their allocated memory.
+
+Active application              Active app RAM    Inactive app RAM
+------------------------------  ----------------  ----------------
+Equalizer                              3,644 B           11,676 B
+Playlist                               1,724 B           13,596 B
+Event Mode                               704 B           14,616 B
+Guitar Hero                            9,164 B            6,156 B
+Simon Says                                84 B           15,236 B
+
+This is the largest architectural inefficiency in the project. For example,
+while using the Equalizer, the firmware reserves nearly 9 KB for Guitar Hero,
+including its inactive calibration system.
+
+The existing begin(), update() and stop() lifecycle provides useful
+boundaries for addressing this. AppManager stops the outgoing application
+before activating the next one. Mutually exclusive storage is a realistic
+future option if object lifetimes, resource cleanup and retained settings
+are handled carefully.
+
+
+2.4 Guitar Hero calibration memory
+----------------------------------
+The calibration system in src/apps/runtime_apps.h supports 512 recorded
+button presses and 108 expected clicks. Each press has three timestamps,
+button identity and availability information. The compiled record occupies
+16 bytes.
+
+Allocation                            Calculation             SRAM
+------------------------------------  ---------------------  --------
+Recorded presses                      512 x 16 B              8,192 B
+Matched press indices                 108 x 2 B                 216 B
+Total                                                         8,408 B
+
+These tables represent approximately 92% of Guitar Hero's permanent
+application memory. The remaining 756 bytes include the active notes,
+gameplay and menu state, scoring and other calibration metadata.
+
+Potential recovery
+
+Approach                                                Approximate SRAM
+------------------------------------------------------  ----------------
+Reduce capacity to 256 presses                                  4,096 B
+Reduce capacity to 192 presses                                  5,120 B
+Reduce capacity to 128 presses                                  6,144 B
+Exclude calibration tables from normal firmware                 8,408 B
+Share workspace with inactive applications                     Several KB
+
+A 128-entry buffer leaves limited allowance for additional presses during
+the 108-click test. A separate development configuration or a shared
+workspace could preserve the full diagnostic capability.
+
+The complete 8,408-byte workspace exceeds the existing nominal 8 KB heap
+reservation by itself. Moving it to dynamic allocation would require
+additional planning.
+
+
+2.5 LED panel memory
+--------------------
+src/led/led_panel.h contains the following shared pixel storage.
+
+Buffer                                                 Bytes
+-----------------------------------------------------  ------
+Base pattern RGB pixels                                  900
+Event overlay RGB pixels                                 900
+Final output RGB pixels                                  900
+Event pixel ownership flags                              300
+Total                                                  3,000
+
+The RGB buffers support compositing and preserve underlying animations
+during overlays. Compressing 300 ownership flags into 38 bytes could recover
+262 bytes. Investigating whether the event buffer can double as the final
+output buffer could recover a further 900 bytes.
+
+The second change carries greater visual regression risk. It would require
+checking overlay ownership, transitions, FastLED's registered output
+pointer and restoration behavior. Moving calculations to the ESP32 would
+not automatically eliminate the RA4M1 buffers or the physical LED output.
+
+
+2.6 Equalizer memory
+--------------------
+The 2,592-byte meter contains ADC management, paired measurement windows,
+envelopes, adaptive references, BPM estimation, channel preference, five-bar
+rendering state, diagnostic statistics and legacy frequency-band analysis.
+
+The adaptive processing already shares storage with the mutually exclusive
+legacy raw diagnostic buffer. This provides a precedent for further sharing.
+
+The separate A0/A2 test allocates another 2,752 bytes dynamically while
+running. The allocation size was verified in the existing compiled firmware.
+The Equalizer's peak memory demand during testing therefore exceeds its
+permanent allocation.
+
+
+2.7 Largest flash consumers
+---------------------------
+Approximate linked contributions from the linker map, including associated
+read-only data. Object-level attribution is approximate where constants and
+strings are merged. The chart subtotal is already part of runtime_apps.cpp.o.
+
+Firmware component                                         Flash
+---------------------------------------------------------  --------
+Combined application implementations                        30,403 B
+Renesas FSP framework                                       21,111 B
+Equalizer meter and legacy diagnostics                      17,340 B
+  Guitar Hero charts, included in combined applications      12,704 B
+Simon Says                                                  10,460 B
+Mathematics library                                          9,734 B
+Playlist music animations                                    8,936 B
+Shared overlay animations                                    7,579 B
+A0/A2 diagnostic                                             7,478 B
+Standard C library                                           5,851 B
+Black Hole and Supernova                                     5,639 B
+SD library                                                   5,276 B
+Guitar Hero gameplay engine                                  4,258 B
+Adaptive audio blending                                      4,037 B
+Audio playback abstraction                                   3,153 B
+ADC acquisition                                              2,918 B
+Fireworks                                                    2,746 B
+Tetris idle animation                                        2,489 B
+Pinball                                                      2,246 B
+Jackpot                                                      2,120 B
+Glitch                                                       1,978 B
+Ripple                                                       1,473 B
+BPM estimation                                               1,469 B
+Thunderstorm                                                 1,333 B
+
+Guitar Hero song chart storage
+
+Song                         Notes             Flash
+---------------------------  ----------------  ---------
+Take Me Out                         490          3,920 B
+Free Bird                         1,098          8,784 B
+Total                             1,588         12,704 B
+
+The eight-byte note records reside in flash and are accessed through
+pointers. Moving them to the ESP32 would primarily recover flash.
+
+Approximately 11 KB of the Equalizer meter object's linked sections relate
+to diagnostic recording, reporting, traces and legacy band analysis.
+Together with the paired diagnostic and Guitar Hero calibration, separating
+development functionality from normal firmware could recover approximately
+15-22 KB of flash. This requires a future build and dependency check.
+
+
+3. ESP32-S3 HARDWARE AND COMMUNICATION LIMITATIONS
+==============================================================================
+
+3.1 Actual onboard module
+-------------------------
+The UNO R4 WiFi uses the ESP32-S3-MINI-1-N8 [1-3]. It has two Xtensa LX7
+cores, up to 240 MHz clock speed, 512 KB SRAM, 8 MB embedded flash, hardware
+floating-point support, 2.4 GHz Wi-Fi, Bluetooth 5 Low Energy and native USB
+functionality. The N8 variant has no external PSRAM.
+
+The runtime, operating system, drivers, USB stack and wireless services all
+consume memory. Espressif explains these distinctions in its memory guide [4].
+
+Preliminary planning estimates only
+
+ESP32 firmware configuration                       Usable working memory
+-------------------------------------------------  ---------------------
+Minimal custom firmware                                  200-350 KB
+USB bridge plus custom processing                         120-250 KB
+USB bridge, networking and custom processing               60-180 KB
+
+These ranges are unmeasured estimates. Actual free heap, the largest free
+block and task stack requirements would need to be established for the
+selected bridge build and active services.
+
+Physical flash versus configured flash
+
+The module contains 8 MB of flash. Arduino's published USB bridge build
+script selects a 4 MB configuration with a dedicated UNO R4 partition
+scheme [7]. The actual installed partition layout is unknown. Do not budget
+all 8 MB as available application or asset storage alongside the bridge.
+
+
+3.2 Existing processor interconnection
+--------------------------------------
+The official schematic, Renesas board variant and ESP32 bridge source
+establish two separate internal serial connections [2, 5, 6].
+
+Connection            Renesas          ESP32-S3          Existing purpose
+--------------------  ---------------  ----------------  -----------------
+USB serial bridge     P109 / P110      GPIO44 / GPIO43   Console, uploading
+Wireless modem UART   P501 / P502      GPIO6 / GPIO5     Wi-Fi, BLE commands
+Debug and control     SWD, reset, MD   Bridge GPIO       Debug and boot
+
+The installed core maps the wireless connection to Serial2 under the
+project's NO_USB configuration. The current application does not appear to
+use it. This link requires no additional external wiring or panel GPIO.
+
+The stock modem protocol already owns this UART. Custom messages would need
+to coexist with it through an agreed protocol or an extended bridge.
+
+Proposed future architecture
+
+                  Phone / Computer
+                         |
+                      Wi-Fi / BLE
+                         |
+             +-----------+-----------+
+             |       ESP32-S3        |
+             | USB bridge and debug  |
+             | Wireless services     |
+             | Optional processing   |
+             | Optional data storage |
+             +-----------+-----------+
+                         |
+                  Internal UART
+                         |
+             +-----------+-----------+
+             |        RA4M1          |
+             | Application manager   |
+             | Real-time controls    |
+             | Audio coordination    |
+             | LED output            |
+             +-----------+-----------+
+                         |
+        +----------+-----+-------+-------------+
+        |          |             |             |
+     300 LEDs   Buttons         ADC         SPI bus
+                             A0 A1 A2          |
+                                        +------+------+
+                                        |             |
+                                     VS1053        SD card
+
+
+3.3 Communication bandwidth
+----------------------------
+The ESP32 wireless command interface and the installed WiFiS3 modem
+implementation initialize at 115,200 baud by default [6, 9]. Higher speeds
+are plausible with coordinated firmware changes. Reliability at those rates
+has not been verified on this board.
+
+Theoretical UART capacity with 8N1 framing
+
+Baud rate                            Maximum payload per direction
+-----------------------------------  -----------------------------
+  115,200                                     11.52 KB/s
+  230,400                                     23.04 KB/s
+  460,800                                     46.08 KB/s
+  921,600                                     92.16 KB/s
+1,000,000                                    100.00 KB/s
+2,000,000                                    200.00 KB/s
+
+Minimum one-way serialization latency
+
+Payload                         115,200 baud          921,600 baud
+------------------------------  --------------------  --------------------
+8-byte command                           0.69 ms               0.09 ms
+32-byte message                          2.78 ms               0.35 ms
+64-byte message                          5.56 ms               0.69 ms
+128-byte block                          11.11 ms               1.39 ms
+512-byte SD sector                      44.44 ms               5.56 ms
+900-byte LED frame                      78.13 ms               9.77 ms
+
+End-to-end latency also includes queueing, parsing, processing, scheduling
+and any acknowledgments. Effective payload throughput will be lower.
+
+The installed Renesas 1.6.0 core waits for UART transmission to progress
+before returning from a write [10]. The standard UART object includes two
+512-byte buffers. The currently linked UART object uses 1,196 bytes.
+
+A similarly configured second UART would likely require approximately
+another 1.2 KB of permanent SRAM, before custom protocol overhead. That
+exceeds the existing 200-byte static allocation margin.
+
+
+3.4 Physical peripheral accessibility
+-------------------------------------
+The current wiring and source configuration assign the peripherals below
+to the Renesas. The ESP32 has no existing direct connection to these panel
+peripherals [2, 11].
+
+Hardware                               Current access
+-------------------------------------  -------------------------------------
+LED panel data                         RA4M1 D9
+Bass feedback                          RA4M1 A0
+Volume slider                          RA4M1 A1
+Wideband feedback                      RA4M1 A2
+Main panel buttons                     RA4M1 D2, A3, A4, A5
+Button indicators                      RA4M1 D5, D0, D8, D1, D10
+Mode button                            VS1053 GPIO4 through RA4M1
+Music Maker VS1053                     RA4M1 SPI, D7/D6 selects, D3 DREQ
+Music Maker SD card                    RA4M1 SPI, D4 select
+Wi-Fi and BLE radios                   ESP32
+ESP32 internal flash                   ESP32
+
+GPIO_PINOUT.txt still describes A2 as a supply-voltage monitor. This report
+uses the current firmware configuration, which assigns A2 to wideband audio.
+
+The ESP header exposes GPIO42, GPIO41, UART TX, UART RX, download/boot and
+ground. These pins operate at 3.3 V. Several are associated with programming
+or debugging. Most ESP32 peripherals are not conveniently routed to the
+external UNO headers. The RA4M1 side operates at 5 V, with level translation
+on the board's internal processor links [1, 2].
+
+
+3.5 Factory firmware responsibilities
+--------------------------------------
+The ESP32 already performs essential work even when the application does
+not use wireless services. Arduino's bridge firmware [6, 8] provides USB
+serial, automatic Renesas programming support, reset and boot control,
+CMSIS-DAP debugging, Wi-Fi command processing, BLE transport, networking,
+certificate services and firmware update support.
+
+An ordinary ESP32 sketch would replace the firmware providing those
+functions. The USB-C connector normally communicates through the ESP32.
+The board includes switching hardware that can route USB directly to the
+Renesas. The existing PlatformIO setup depends on the normal bridge
+arrangement. Preserving it is the safest development choice.
+
+
+3.6 Coexistence with custom functionality
+------------------------------------------
+The published firmware uses separate execution tasks for communication and
+USB responsibilities. A carefully maintained custom build could retain
+those responsibilities and add a bounded Pulse Panel service.
+
+Option 1 - Retain factory firmware
+  Lowest risk. Preserves standard updates and USB operation. Functionality
+  is limited to the supported modem services.
+
+Option 2 - Extend Arduino's bridge firmware
+  Enables independent processing while preserving existing responsibilities.
+  Requires maintaining and testing a firmware fork.
+
+Option 3 - Replace the bridge entirely
+  Provides maximum ESP32 control. Creates the greatest risk to uploading,
+  debugging and recovery.
+
+Start with option 1. Consider option 2 when a demonstrated limitation
+justifies it. Avoid option 3 for the current project.
+
+
+3.7 PlatformIO compatibility and recovery
+------------------------------------------
+The current PlatformIO target uses the Renesas RA platform, uno_r4_wifi
+board definition, SAM-BA upload, a 1200-baud automatic programming trigger
+and CMSIS-DAP debugging [12].
+
+PlatformIO supports ESP32-S3 targets [13]. Arduino's bridge build has
+custom dependencies, toolchain settings and partitioning [7, 8]. A generic
+ESP32-S3 board target cannot be assumed to reproduce the bridge correctly.
+
+If a custom bridge becomes justified, keep the Renesas PlatformIO project
+and a separately versioned ESP32 bridge project, with independent build
+and upload procedures. Retain a known-good recovery image, version the
+communication protocol and ensure the five applications continue working
+when the custom service is unavailable.
+
+Arduino provides an official espflash recovery procedure [14]. Recovery can
+be performed when normal board identification is disrupted and may require
+access to the ESP programming header. Arduino also warns that its standard
+connectivity firmware update can overwrite the existing application sketch
+[15]. Treat recovery as controlled maintenance and keep both known-good
+firmware images available.
+
+
+
+4. INDIVIDUAL APPLICATION OFFLOADING ASSESSMENT
+==============================================================================
+
+The following savings are gross estimates. Communication code and buffers
+on the RA4M1 reduce the net benefit. The estimates overlap.
+
+
+4.1 App 1 - Equalizer
+---------------------
+Suitability is moderate for advanced analysis and low for existing functions.
+
+The Equalizer performs dual-channel ADC acquisition, DC removal, RMS
+measurement, noise compensation, envelope smoothing, adaptive normalization,
+channel selection, beat detection, BPM estimation and beat-synchronized
+visual updates.
+
+Raw audio
+
+At 4,000 samples per second per channel, two channels and two bytes per
+sample produce 16,000 bytes/s before overhead. Even tightly packing the two
+12-bit readings into three bytes requires 12,000 bytes/s. Both exceed the
+default UART's theoretical 11,520 bytes/s.
+
+The analog feedback circuits terminate on the RA4M1, so acquisition must
+remain there under the existing wiring.
+
+Processed audio
+
+The acquisition system already produces paired 20 ms summaries. These are a
+useful boundary for secondary processing.
+
+Possible data transfer                                  Estimated bandwidth
+------------------------------------------------------  -------------------
+Two raw RMS values                                               400 B/s
+RMS, timestamps and volume information                       800-1,200 B/s
+Expanded analysis summaries                                1,200-2,200 B/s
+Returning normalized amplitude and timing                    400-800 B/s
+
+These rates are feasible at the default serial speed. The ESP32 could
+maintain reference levels, recent dynamics, channel preference and beat
+estimation. The Renesas would retain ADC acquisition and rendering.
+
+Estimated Renesas SRAM recovery      0-700 B
+Estimated flash recovery             4-7 KB
+Potential computation reduction      Moderate
+Refactoring effort                   High
+Regression risk                      High
+
+The lower SRAM estimate reflects the shared diagnostic workspace. Moving
+adaptive algorithms alone may recover no permanent SRAM if the diagnostic
+buffer remains the largest member of the shared storage.
+
+Recommendation
+
+Keep existing processing local. Future FFT analysis, multi-band spectral
+visualization, advanced tempo estimation, long frequency histories, audio
+classification and predictive beat tracking could make better use of the
+ESP32. Raw waveform analysis would require a verified higher-bandwidth link
+or suitable preprocessing on the RA4M1.
+
+
+4.2 App 2 - Playlist
+--------------------
+Suitability is low. Playlist includes 20 newer patterns, one legacy pattern,
+weighted randomization, music shuffle management, event overlays and
+automatic visual changes every 18 seconds. Its application object occupies
+1,724 bytes.
+
+The ESP32 could send a pattern ID, palette, random seed, duration and effect
+parameters once per change. That would use very little bandwidth. The
+Renesas would still perform the expensive rendering work.
+
+Moving the complete animation implementations would require frequent
+transmission of pixels or drawing commands.
+
+Migration                          Estimated SRAM       Estimated flash
+---------------------------------  -------------------  -----------------
+Pattern scheduling and selection   Under 100 B          Under 1 KB
+Full procedural rendering          500-800 B            8-11 KB
+Music shuffle management            Up to 600 B          Under 500 B
+
+Recommendation
+
+Keep Playlist local. Future ESP32-generated animation descriptions could be
+useful if procedural sophistication increases substantially.
+
+
+4.3 App 3 - Event Mode
+----------------------
+Suitability is moderate for event generation and future sequence storage.
+
+Many effects have self-contained timelines. The current implementations
+account for approximately 20 KB of flash, excluding most menu and control
+logic.
+
+Event             Suitability       Reason
+----------------  ----------------  -----------------------------------------
+Fireworks         Moderate          Independently generated trajectories
+Thunderstorm      Moderate          Precomputed flash schedules
+Black Hole        Moderate          Mathematical animation workload
+Supernova         Moderate          Mathematical animation workload
+Jackpot           Low-moderate      Predefined timed animation
+Glitch            Moderate          Procedural frames and sequences
+Pinball           Low               Interactive timing and audio sync
+Ripple            Low               Direct button and sample dependencies
+Tetris idle       Low               Comparatively lightweight implementation
+
+The most practical approach would have the ESP32 generate future event
+instructions, including lightning timestamps, intensities, firework launch
+and burst parameters, trajectories, color progression and randomized
+variations. The RA4M1 could receive the information in advance and execute
+the sequence locally using its existing panel and audio interfaces.
+
+The current event registry consumes only 192 bytes of flash. The rendering
+algorithms account for most of the space. Moving descriptors alone would
+provide very little benefit.
+
+Estimated Renesas SRAM recovery      100-500 B
+Estimated flash recovery             3-15 KB
+Communication                        100 B/s to several KB/s
+Refactoring effort                   Medium-high
+Regression risk                      Medium-high
+
+Recommendation
+
+Consider secondary generation for future effects or a much larger library.
+Preserve existing execution, timing and interactive behavior locally.
+
+
+4.4 App 4 - Guitar Hero
+-----------------------
+Suitability is high for calibration and chart storage, low for real-time
+gameplay. This is the strongest existing application candidate for selective
+migration.
+
+A. Calibration recording and analysis
+
+The existing workflow records timing data during a controlled audio test,
+then performs matching, analysis and serial export. The ESP32 could receive
+timestamped records, store events, match clicks, calculate timing errors,
+perform statistical analysis and export reports over serial or wireless.
+
+The Renesas should capture the physical button timestamps. This preserves
+the measurement's time reference even if data transmission is delayed.
+
+At 20 presses/s and 20 bytes per record, traffic would be 400 B/s. Reliable
+delivery and overflow detection would be more important than low latency.
+
+Estimated Renesas SRAM recovery      7.8-8.4 KB
+Estimated flash recovery             2-4 KB
+Communication                        Typically under 500 B/s
+Refactoring effort                   Medium
+Regression risk                      Low-medium
+
+This is the best existing subsystem to migrate first if custom ESP32
+processing is pursued. Conventional changes could achieve similar RAM
+savings with fewer permanent dependencies.
+
+B. Guitar Hero chart storage
+
+The investigation examined all 1,588 existing note entries.
+
+Characteristic                            Take Me Out       Free Bird
+----------------------------------------  ----------------  ----------------
+Note count                                        490             1,098
+Chart flash                                     3,920 B           8,784 B
+Maximum notes in a one-second window                4                 5
+Maximum interval between notes                  2,876 ms          4,650 ms
+Maximum hold duration                           6,965 ms          4,550 ms
+
+At five notes per second and eight bytes per note, the peak observed note
+payload is about 40 B/s. Protocol overhead would still leave substantial
+bandwidth available.
+
+The 1,500 ms visual travel time allows upcoming notes to be prefetched.
+An ESP32 chart library could support many more songs while keeping a rolling
+note buffer on the RA4M1. The design would need to preserve all information
+required by active sustains, scoring and phrase tracking.
+
+Estimated Renesas SRAM recovery      None. May add 128-512 B
+Estimated flash recovery             9-12 KB for existing songs
+Future scalability                   Excellent
+Communication                        Approximately 50-300 B/s
+Refactoring effort                   Medium
+Regression risk                      Medium
+
+An alternative is chart storage on the existing SD card. This avoids custom
+ESP32 firmware but introduces additional contention with MP3 playback.
+
+C. Gameplay and scoring
+
+Keep these functions on the Renesas.
+
+  - Button debouncing and timestamping
+  - Note activation, hit detection and sustain processing
+  - Health, scoring and Star Power
+  - Chart clock correction
+  - Visual note rendering
+  - Audio synchronization
+
+The game has carefully tuned timing offsets and experimental chart time
+scaling. A second processor in the judgment path would add another clock
+domain, variable latency and failure modes.
+
+Recommendation
+
+Migrate auxiliary data and analysis if justified. Preserve the real-time
+gameplay loop locally.
+
+
+4.5 App 5 - Simon Says
+----------------------
+Suitability is low. Simon Says has a relatively self-contained state machine
+but uses only 84 bytes of permanent application SRAM.
+
+Its approximately 10.5 KB of flash comprises 6,586 bytes of executable code
+and 3,874 bytes of read-only data, including approximately 3,386 bytes of
+identifiable melody information.
+
+The ESP32 could store melodies and return one level at a time, generate
+sequences or evaluate inputs. These changes would recover little SRAM.
+Local audio, buttons and rendering would remain necessary.
+
+Estimated Renesas SRAM recovery      0-80 B
+Estimated flash recovery             3-8 KB
+Communication                        Very low
+Refactoring effort                   Medium
+Regression risk                      Medium
+Overall value                        Low
+
+Recommendation
+
+Leave Simon Says entirely on the Renesas.
+
+
+5. SHARED SUBSYSTEM OFFLOADING ASSESSMENT
+==============================================================================
+
+5.1 LED rendering
+-----------------
+Five bars x 60 LEDs x three bytes per LED = 900 bytes per complete RGB frame.
+
+Frame rate                                  Required RGB payload
+------------------------------------------  --------------------
+15 FPS                                             13.5 KB/s
+20 FPS                                             18.0 KB/s
+30 FPS                                             27.0 KB/s
+40 FPS                                             36.0 KB/s
+60 FPS                                             54.0 KB/s
+
+The default UART could transfer only 12.8 complete frames per second before
+overhead. At 921,600 baud, 60 FPS would consume approximately 59% of the
+theoretical one-direction bandwidth.
+
+The Renesas would still need to transmit the data to the LEDs. WS2812 output
+takes approximately 30 microseconds per RGB pixel, or 9 ms for this panel,
+excluding reset time and potential interruptions [16]. The installed FastLED
+Renesas driver contains timing-sensitive interrupt handling.
+
+At 921,600 baud, sequential serial transfer and LED output would take about
+18.8 ms. That exceeds the 16.67 ms budget for 60 FPS before other work.
+
+Better future alternatives include procedural drawing instructions, per-bar
+heights and colors, parameterized animations, precomputed trajectories,
+palette-indexed frames and scheduled effect sequences.
+
+Recommendation
+
+Preserve physical LED output and most rendering on the RA4M1. Consider
+high-level animation generation on the ESP32.
+
+
+5.2 Audio playback coordination
+--------------------------------
+The VS1053 already performs MP3 decoding independently. The RA4M1 opens
+files, reads the SD card, feeds compressed data, responds to DREQ, manages
+volume and playback, and maintains synchronization.
+
+src/audio/audio_player.cpp uses cooperative decoder feeding. Moving playback
+decisions to the ESP32 would leave the same decoder service obligations on
+the Renesas. Blocking communication could delay that service.
+
+Recommendation
+
+Keep audio playback coordination entirely local.
+
+
+5.3 Randomization and procedural generation
+-------------------------------------------
+Task                                              ESP32 suitability
+------------------------------------------------  ------------------
+Select the next music track                       Very low
+Select the next event                             Very low
+Select a visual palette                           Very low
+Generate complex particle sequences               Moderate
+Generate event timelines                          Moderate-high
+Precompute animation paths                        High
+Generate long procedural shows                    High
+
+Random number generation and weighted selection are inexpensive compared
+with mathematical rendering. The ESP32 is most useful when it can generate
+a substantial amount of future work in advance.
+
+
+5.4 UI and application management
+---------------------------------
+The physical UI should remain authoritative on the RA4M1. The ESP32 could
+maintain a synchronized representation of the current app, song, playback,
+event, randomization setting, volume, equalizer BPM and channel mix, Guitar
+Hero score and Simon progress.
+
+Transmit changes when values change or at a low rate. Five 64-byte status
+messages per second would require only 320 B/s. This is an excellent use
+of the internal communication link.
+
+
+6. RANKED OFFLOADING CANDIDATES
+==============================================================================
+
+Gross planning estimates. Do not add the rows together. Several cover
+overlapping resources. H = high, M = medium, L = low, VH = very high.
+
+Rank  Candidate                       RAM saved     Flash saved   Effort Risk
+----  ------------------------------  ------------  ------------  ------ -----
+  1   Calibration storage/analysis     7.8-8.4 KB    2-4 KB        M      L-M
+  2   Guitar Hero chart library        Zero or loss  9-12 KB       M      M
+  3   Advanced audio analysis          0-700 B       4-7 KB        H      H
+  4   Event timeline generation        100-500 B     3-15 KB       M-H    M-H
+  5   Diagnostic analysis/reporting     0.5-1.5 KB*   8-15 KB       H      M
+  6   Playlist animation generation    100-800 B     1-10 KB       H      M-H
+  7   Simon melody storage             Negligible    2-3 KB        M      L-M
+  8   Music shuffle storage            Up to 1.2 KB  Minimal       M      L
+  9   Complete Simon logic             Under 84 B    5-8 KB        M      M
+ 10   Complete LED frame generation    Uncertain     15-35 KB      VH     VH
+ 11   Real-time Guitar Hero judgment   Under 1 KB    3-8 KB        VH     VH
+ 12   MP3 playback servicing           Minimal       Minimal       VH     VH
+
+* Diagnostic migration might also recover dynamic workspace during tests.
+
+Prioritize calibration for an initial migration experiment. Chart storage
+scales well as the song library grows. Advanced analysis and event generation
+are selective future options. Local optimization is preferable for shuffle
+storage. Full-frame rendering, gameplay judgment and MP3 servicing should
+stay on the Renesas.
+
+Cost of a custom processor link
+
+Additional Renesas requirement                         Estimated SRAM
+-----------------------------------------------------  -----------------
+Second UART object                                     About 1,196 B
+Communication buffers                                  128-512 B
+Message parsing and state                              64-256 B
+Synchronization state                                  32-128 B
+Estimated total                                        1.4-2.1 KB
+
+A lightweight custom communication and coordination layer might also require
+2-6 KB of Renesas flash. A full networking library could cost more. Migrating
+a subsystem that saves only 500 bytes of SRAM could therefore increase total
+memory demand.
+
+
+7. FUTURE WIRELESS FUNCTIONALITY
+==============================================================================
+
+7.1 BLE remote control
+----------------------
+Feasibility is high. The existing ESP32 firmware supports BLE transport.
+Arduino officially supports the UNO R4 WiFi through ArduinoBLE [17, 18].
+
+Potential commands include app selection, play and pause, previous and next,
+event activation and selection, randomization, equalizer settings, LED
+brightness, game selection and diagnostic monitoring.
+
+Advantages
+  - No household Wi-Fi network is required.
+  - Command bandwidth is low.
+  - Compatible phones and computers can provide a dedicated remote.
+  - The existing ESP32 firmware may be sufficient.
+
+Limitations
+  - The standard implementation adds Renesas library memory requirements.
+  - Mobile browser BLE support varies.
+  - Pairing and connection behavior need management.
+  - Timing-critical game judgment should continue using local input until
+    wireless latency has been analyzed separately.
+
+Recommendation
+
+BLE is a good option for a dedicated handheld remote or companion app.
+
+
+7.2 Wi-Fi remote control
+------------------------
+Feasibility is very high. WiFiS3 supports station mode, access points and
+TCP servers. Arduino provides a web server example [19].
+
+Existing network        The panel joins the household network.
+Dedicated access point  The panel creates its own local wireless network.
+
+Potential controls include direct app and song selection, named events,
+live Equalizer monitoring, brightness adjustments, presets, development
+settings, diagnostic status and calibration results. No cloud service is
+inherently required.
+
+Memory and timing considerations
+
+The installed WiFiS3 implementation dynamically allocates a 1,024-byte
+receive buffer for a Wi-Fi client in addition to modem and UART resources.
+It uses synchronous commands with potentially long timeout paths. Directly
+placing blocking networking operations in the playback loop could interfere
+with decoder service or render cadence.
+
+
+7.3 Locally hosted browser interface
+------------------------------------
+Feasibility is very high. This is the preferred wireless interface because a
+browser avoids requiring a dedicated mobile application.
+
+Page              Potential functionality
+----------------  -----------------------------------------------------------
+Home              Current app, playback and quick controls
+Music             Track catalog, selection and shuffle
+Equalizer         BPM, channel blend, gain and palette
+Events            Event library, activation and randomization
+Guitar Hero       Song selection and performance statistics
+Simon Says        Mode selection and progress
+Settings          Brightness, audio preferences and configuration
+Maintenance       Diagnostics, firmware information and SD management
+
+Option A - Existing factory firmware
+
+The RA4M1 runs a lightweight HTTP server through WiFiS3. This preserves the
+standard development workflow and requires no custom ESP32 firmware. It is
+suitable for a small control interface. Renesas flash must hold the web code
+and potentially page assets. HTTP processing and network buffers consume
+SRAM. Blocking operations can affect playback.
+
+Option B - Extended ESP32 firmware
+
+The ESP32 independently hosts the website, stores browser assets, manages
+network connections and communicates compact commands to the Renesas.
+
+This reduces continuous Renesas work, allows a richer UI, separates network
+requests from real-time control and simplifies expansion of configuration
+pages. It requires a custom bridge, a versioned protocol and continuing
+support for programming, debugging and recovery.
+
+Option B is the strongest long-term justification for custom ESP32 firmware.
+Begin with option A to determine the practical value and cost of remote
+control.
+
+BLE and Wi-Fi coexistence
+
+Arduino's UNO R4 WiFi manual advises against simultaneous Wi-Fi and Bluetooth
+use under the standard configuration [20]. Espressif supports certain
+time-shared radio combinations at the platform level [21]. Select one
+wireless method initially. Simultaneous operation on the intended firmware
+remains unverified.
+
+
+8. WIRELESS SD CARD MANAGEMENT
+==============================================================================
+
+8.1 Feasibility without hardware modifications
+----------------------------------------------
+The Renesas can remain the exclusive filesystem owner while the ESP32 handles
+networking. The data path would be as follows.
+
+             Computer or phone
+                     |
+                   Wi-Fi
+                     |
+             ESP32 web server
+                     |
+             Internal serial link
+                     |
+              RA4M1 file service
+                     |
+                    SPI
+                     |
+              Music Maker SD
+
+This avoids electrically sharing SPI between two independent processors and
+avoids independently mounted filesystems modifying the same FAT structures.
+It is the first architecture worth investigating.
+
+
+8.2 Supported file operations
+-----------------------------
+Operation                  Feasibility     Main limitation
+-------------------------  --------------  ----------------------------------
+List MP3 files             High            Directory scanning
+Display file sizes         High            Minimal
+Download MP3               High            Serial throughput
+Upload MP3                 High            Throughput and write reliability
+Delete MP3                 High            Protection of active files
+Rename MP3                 Moderate-high   Existing filesystem API
+Replace MP3                Moderate-high   Recovery and integrity
+Import multiple songs      Moderate        Transfer duration
+Stream over Wi-Fi live     Low             Serial bandwidth and scheduling
+
+The current build uses Arduino SD library version 1.3.0. Its public interface
+supports opening, reading, writing, existence checks and file removal [22].
+The installed version has no public rename method. It uses short DOS-style
+filenames, and FILE_WRITE opens files in append mode.
+
+Consequences
+  - Opening an existing file with FILE_WRITE does not clear its contents.
+  - Rename requires another interface, an extension or controlled copy and
+    deletion.
+  - Descriptive filenames would require filesystem and application changes.
+
+SdFat provides more extensive operations including rename [23]. Its
+compatibility and memory cost require separate investigation.
+
+
+8.3 Expected wireless MP3 transfer speeds
+-----------------------------------------
+The internal UART is likely to be the largest bottleneck. These are ideal
+one-way times assuming 8N1 framing and no additional protocol overhead.
+
+File size            115,200 baud         460,800 baud         921,600 baud
+-------------------  -------------------  -------------------  --------------
+ 1 MiB                 1 min 31 s                23 s                 11 s
+ 5 MiB                 7 min 35 s           1 min 54 s                 57 s
+10 MiB                15 min 10 s           3 min 48 s            1 min 54 s
+20 MiB                30 min 20 s           7 min 35 s            3 min 48 s
+
+Actual transfers would take longer. The modem command protocol adds requests
+and responses. SD card writes introduce variable delays.
+
+At 115,200 baud, transferring 25 songs averaging 6 MiB each would require
+approximately 3 hours 48 minutes at best. At 921,600 baud, that theoretical
+minimum falls to approximately 28 minutes.
+
+Wireless management would be useful for replacing individual soundtracks,
+adding events or occasional songs, updating voice callouts, downloading
+diagnostics and managing the catalog. Removing the SD card would remain
+considerably faster for initial bulk loading.
+
+
+8.4 Audio playback and SD contention
+------------------------------------
+Audio playback relies on timely access to the same SD card and SPI bus used
+by the proposed file service. A 192 kbps MP3 consumes approximately 24 KB/s
+of compressed data. A 320 kbps MP3 consumes approximately 40 KB/s.
+
+Local SPI can support these playback rates, but filesystem writes and network
+processing can introduce unpredictable delays. Ripple already prepares five
+sample file handles outside active playback to avoid SD directory operations
+during interactive events.
+
+Operation                  During normal playback       Maintenance mode
+-------------------------  ---------------------------  ----------------
+Remote playback commands   Yes                          Yes, as appropriate
+Read cached song catalog   Yes                          Yes
+Read live status           Yes                          Yes
+Full directory scan        Preferably avoid             Yes
+MP3 download               Avoid initially              Yes
+MP3 upload                 No                           Yes
+Rename or replace          No                           Yes
+Delete                     No                           Yes
+
+A dedicated maintenance mode should stop playback, close the current track,
+release prepared Ripple sample files and suspend app transitions. It should
+then allow exclusive filesystem operations, verify completed transfers and
+refresh the music catalog before returning to normal operation.
+
+This reduces the risk of interrupted audio and conflicting access to the
+same files.
+
+
+8.5 Filesystem integrity and music allocation
+---------------------------------------------
+The project's numerical file allocation scheme is summarized below.
+
+Range                      Existing function
+-------------------------  -----------------------------------------------
+0000-1000                  Reserved user audio
+0001-0025                  Currently configured music shuffle
+7000-7049                  Event Mode
+8000-series                Simon Says
+8500-series                Guitar Hero cues
+8600-series                Guitar Hero previews
+8700-series                Guitar Hero full songs
+9000-9999                  System cues and diagnostics
+
+These are firmware allocations. The physical SD contents were not
+independently inventoried during this investigation.
+
+include/config/audio_config.h expects 25 user songs and allows shuffle arrays
+with capacity for 300 tracks. Uploading 0026.mp3 alone would not automatically
+add it to the shuffle.
+
+A future wireless library manager should support the following.
+
+  - Automatic track discovery or a persistent catalog
+  - Protection of system file IDs
+  - Duplicate and missing track detection
+  - Friendly titles stored separately from decoder filenames
+  - Temporary upload files
+  - Transfer length and checksum verification
+  - Recovery after interrupted transfers
+  - Explicit confirmation for destructive operations
+  - Authenticated access, bounded sizes and allowed filenames
+
+File uploads should follow established access-control and validation guidance
+[24]. A temporary file and verified replacement procedure are preferable to
+overwriting active assets directly. FAT rename and replacement behavior
+under power loss must be tested before assuming atomicity.
+
+
+9. CONVENTIONAL MEMORY OPTIMIZATION VERSUS ESP32 OFFLOADING
+==============================================================================
+
+9.1 Potential conventional SRAM savings
+--------------------------------------
+
+Optimization                              Est. recovery   Effort     Risk
+----------------------------------------  --------------  ---------  -------
+Separate normal and calibration builds       8,408 B       Low-med    Low
+Limit calibration to 256 records              4,096 B       Low        Low
+Share storage across applications          Up to 6,156 B   Med-high   Medium
+Size both shuffle arrays for 25 tracks       1,100 B       Low        Low
+Share music shuffle infrastructure           ~600 B        Low-med    Low
+Share Equalizer and Playlist overlays        ~348 B        Medium     Low-med
+Compress LED ownership mask                    262 B       Low        Low
+Consolidate LED output buffers             Up to 900 B     Medium     Medium
+Separate more diagnostic workspaces        Several 100 B   Medium     Medium
+
+Some savings overlap. Separating calibration into a development build
+already removes the tables that a smaller record limit would shrink.
+Similarly, shared application storage would absorb some benefits from
+smaller individual application objects.
+
+One practical normal-use configuration would keep full calibration support
+in a separate development build. It would also match both shuffle arrays to
+the current music library and store LED ownership flags as bits.
+
+Static memory calculation                                      Bytes
+------------------------------------------------------------  -------
+Existing static SRAM                                           23,092
+Remove calibration recording tables                            -8,408
+Right-size shuffle arrays                                      -1,100
+Compress LED ownership flags                                     -262
+                                                              -------
+Projected static SRAM                                          13,322
+Projected reduction                                             9,770
+
+That would reduce static use from 70.5% to 40.7% of the 32 KiB SRAM.
+It would raise the margin against the existing static memory budget from
+about 200 bytes to nearly 10 KB. This would make wireless development
+easier. A future build must confirm the effects of alignment, object
+layout and conditional compilation. Runtime stack and heap use still need
+to be measured. The shuffle capacity must grow if the library expands.
+
+
+9.2 Conventional flash optimization
+----------------------------------
+
+Guitar Hero charts
+
+The longest interval between notes in the two current charts is 4,650 ms.
+The longest hold is 6,965 ms. Five lanes fit in three bits. Each note could
+use a 16-bit relative timestamp and a second 16-bit word containing a 13-bit
+hold duration and a three-bit lane number. This preserves millisecond timing
+at four bytes per note, down from eight.
+
+Chart                Notes    Existing bytes    Packed bytes    Saved bytes
+------------------  ------  ----------------  --------------  -------------
+Take Me Out            490             3,920           1,960          1,960
+Free Bird            1,098             8,784           4,392          4,392
+Total                1,588            12,704           6,352          6,352
+
+The 6,352-byte gross saving excludes decoder and indexing code. Future
+charts would need validation and a way to represent unusually long gaps or
+holds. For the current library this is a strong alternative to streaming
+charts from the ESP32.
+
+Other opportunities
+
+Change                                                 Est. flash recovery
+-----------------------------------------------------  -------------------
+Separate legacy diagnostics                            8-11 KB
+Separate paired A0/A2 diagnostics                      6-7.5 KB
+Separate calibration features                          2-3.5 KB
+Compress existing charts                               About 6 KB net
+Consolidate repeated animation utilities               1-4 KB
+
+A production configuration could plausibly recover 20-28 KB while retaining
+normal functionality. Shared dependencies and linker behavior affect the
+result. Measure each change against the existing full_system build.
+
+
+9.3 Direct architectural comparison
+-----------------------------------
+
+Consideration              Conventional changes      Custom ESP32 firmware
+-------------------------  ------------------------  ------------------------
+Immediate memory recovery  Excellent                 Good, workload dependent
+Long-term expansion        Moderate                  Excellent
+Hardware changes           None                      None for existing UART
+Extra firmware to manage   None                      One additional image
+Interprocessor protocol    None added                Required
+Synchronization burden     Minimal                   Significant
+USB disruption             None expected             Possible
+Recovery complexity        Current procedure         Increased
+Timing regression risk     Low to medium             Medium to high
+Wireless support           Factory libraries         Customizable
+Maintenance                Straightforward           Greater ongoing effort
+
+Start with conventional optimization. It addresses the largest current
+allocations directly and leaves more working space for any future protocol.
+
+
+10. RECOMMENDED INCREMENTAL IMPLEMENTATION STRATEGY
+==============================================================================
+
+Stage 1 - Recover Renesas SRAM | High priority
+---------------------------------------------
+Separate Guitar Hero calibration storage, right-size the shuffle arrays and
+compress LED ownership flags. Consolidate mutually exclusive overlay and
+diagnostic workspaces. Then evaluate sharing storage across applications.
+
+Target at least 6 KB of SRAM recovery, preferably 8-10 KB. Preserve full
+diagnostics and calibration in a development configuration.
+
+Stage 2 - Reduce flash use | High priority
+-----------------------------------------
+Separate optional diagnostics, compress charts and measure the cost of
+duplicated animation utilities. Aim for at least 70 KB of application flash
+headroom for more songs, events and communications support.
+
+Stage 3 - Validate stock wireless support | High if wireless is desired
+---------------------------------------------------------------------
+Test a minimal monitor or controller with the stock connectivity firmware.
+Measure added static RAM, peak heap, flash growth, frame timing, MP3 playback
+continuity, ADC summary losses, button latency and game timing. Exercise
+disconnects and reconnection. Use these results to decide whether custom
+firmware would solve a demonstrated limitation.
+
+Stage 4 - Add a browser remote | Medium-high priority
+----------------------------------------------------
+Start with low-frequency commands and status updates. Keep the RA4M1 in
+charge of physical controls, application selection, volume, audio playback,
+events and games. The panel should work through a network interruption.
+
+Stage 5 - Add wireless SD maintenance | Medium-high priority
+-----------------------------------------------------------
+Use an exclusive maintenance mode. Support file listing, protected IDs,
+downloads, verified uploads, replacement, rename, deletion and catalog
+refresh. Measure sustained throughput before investing in a faster custom
+transfer protocol.
+
+Stage 6 - Consider a custom ESP32 bridge | Conditional
+-----------------------------------------------------
+Proceed if testing reveals a material limitation in the stock firmware.
+Preserve USB uploads, debugging and recovery. A low-risk first experiment
+would send a copy of calibration records or audio summaries to the ESP32.
+Compare results with local processing before making the application depend
+on the second processor.
+
+Stage 7 - Expand features | Future work
+---------------------------------------
+Potential projects include a larger Guitar Hero library, spectrum analysis,
+procedural animation, wireless asset management, browser dashboards,
+persistent configuration and long-term statistics.
+
+
+11. REMAINING UNCERTAINTIES
+==============================================================================
+
+The following values were unavailable or unmeasured during this review.
+
+Unknown                           How to resolve it in a future test
+--------------------------------  -------------------------------------------
+Installed ESP32 firmware version  Query the connected board.
+Available ESP32 heap              Measure with the desired radio services on.
+ESP32 partition layout            Inspect the installed firmware and layout.
+Maximum reliable UART speed       Test sustained transfers under panel load.
+RA4M1 peak stack and heap usage    Measure worst cases across app transitions.
+CPU utilization per application   Profile update times and idle time.
+Wireless library footprint        Compare linked builds with and without it.
+SD transfer throughput            Time verified end-to-end file transfers.
+Wireless impact on LED and audio  Measure frame jitter and playback gaps.
+
+Compiled size and wire-rate calculations establish useful limits. They
+cannot establish how the live panel behaves under simultaneous workloads.
+
+
+12. OVERALL RECOMMENDATION
+==============================================================================
+
+Keep local controls, rendering, playback and game timing on the RA4M1.
+Use the ESP32-S3 for optional connected features and, as demand grows,
+work that can tolerate buffering or a delayed response.
+
+RA4M1 responsibility                Potential ESP32-S3 responsibility
+----------------------------------  ----------------------------------------
+Real-time application execution     Wireless connectivity
+LED output                          Browser interface
+Button input and timing             Remote commands
+ADC acquisition                     Advanced signal analysis
+VS1053 playback                     Diagnostic storage
+SD card ownership                   Network file transfer coordination
+Game judgment                       Expanded chart library
+Event execution                     Procedural sequence generation
+Standalone operation                Optional connected features
+
+The panel should remain usable when no client is connected or when the
+wireless service is unavailable.
+
+Final assessment
+
+Proposal                            Recommendation
+----------------------------------  ----------------------------------------
+Conventional SRAM optimization      Strongly recommended
+Conventional flash optimization     Strongly recommended
+Wi-Fi and browser control           Strongly recommended
+Wireless SD management              Recommended with exclusive maintenance
+BLE control                         Useful if preferred over Wi-Fi
+Chart offloading                    Revisit as the library grows
+Advanced signal processing          Promising future expansion
+Custom ESP32 firmware               Revisit when stock limitations emerge
+Complete application migration      Not recommended
+Full-frame LED offloading           Not recommended
+Distributed gameplay timing         Not recommended
+
+The immediate opportunity is to recover nearly 10 KB of SRAM and potentially
+more than 20 KB of flash before adding a second custom firmware image.
+Confirm those estimates with a production build and runtime measurements.
+
+
+PROJECT EVIDENCE AND EXTERNAL REFERENCES
+==============================================================================
+
+Project evidence
+----------------
+Paths are relative to the Pulse Panel Revival project root.
+
+  platformio.ini
+  include/config/audio_config.h
+  include/config/pin_config.h
+  src/system/app_manager.h
+  src/system/app_manager.cpp
+  src/system/full_system.h
+  src/system/full_system.cpp
+  src/apps/runtime_apps.h
+  src/apps/runtime_apps.cpp
+  src/apps/simon_says/simon_says_app.*
+  src/apps/audio_band_diagnostic.*
+  src/led/led_panel.h
+  src/audio/audio_player.cpp
+  src/patterns/audio_level_meter_pattern.*
+  src/patterns/guitar_hero_stage1.*
+  src/patterns/free_bird_easy_5lane_chart.h
+  src/patterns/take_me_out_easy_5lane_chart.h
+  .pio/build/full_system/firmware.elf
+  .pio/build/full_system/firmware.bin
+  .pio/build/full_system/firmware.map
+  GPIO_PINOUT.txt (older pinout reference)
+
+External references
+-------------------
+
+
+[1] Arduino UNO R4 WiFi datasheet
+https://docs.arduino.cc/resources/datasheets/ABX00087-datasheet.pdf
+
+[2] Arduino UNO R4 WiFi schematic
+https://docs.arduino.cc/resources/schematics/ABX00087-schematics.pdf
+
+[3] Espressif ESP32-S3-MINI-1 and MINI-1U module datasheet
+https://www.espressif.com/sites/default/files/documentation/esp32-s3-mini-1_mini-1u_datasheet_en.pdf
+
+[4] Espressif ESP-IDF heap memory allocation
+https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/system/mem_alloc.html
+
+[5] Arduino Renesas core - UNO R4 WiFi board variant
+https://github.com/arduino/ArduinoCore-renesas/blob/main/variants/UNOWIFIR4/variant.cpp
+
+[6] Arduino UNO R4 WiFi USB bridge firmware
+https://github.com/arduino/uno-r4-wifi-usb-bridge/blob/main/UNOR4USBBridge/UNOR4USBBridge.ino
+
+[7] Arduino USB bridge build script
+https://github.com/arduino/uno-r4-wifi-usb-bridge/blob/main/compile.sh
+
+[8] Arduino USB bridge project documentation
+https://github.com/arduino/uno-r4-wifi-usb-bridge/blob/main/README.md
+
+[9] Arduino WiFiS3 modem interface
+https://github.com/arduino/ArduinoCore-renesas/blob/main/libraries/WiFiS3/src/Modem.h
+
+[10] Arduino Renesas core 1.6.0 serial implementation
+https://github.com/arduino/ArduinoCore-renesas/blob/1.6.0/cores/arduino/Serial.cpp
+
+[11] Adafruit Music Maker Shield pinouts
+https://learn.adafruit.com/adafruit-music-maker-shield-vs1053-mp3-wav-wave-ogg-vorbis-player/pinouts
+
+[12] PlatformIO UNO R4 WiFi board configuration
+https://docs.platformio.org/en/latest/boards/renesas-ra/uno_r4_wifi.html
+
+[13] PlatformIO ESP32-S3-DevKitC-1 board configuration
+https://docs.platformio.org/en/latest/boards/espressif32/esp32-s3-devkitc-1.html
+
+[14] Arduino USB connectivity firmware recovery with espflash
+https://support.arduino.cc/hc/en-us/articles/16379769332892-Restore-the-USB-connectivity-firmware-on-UNO-R4-WiFi-with-espflash
+
+[15] Arduino UNO R4 WiFi connectivity module firmware update
+https://support.arduino.cc/hc/en-us/articles/9670986058780-Update-the-connectivity-module-firmware-on-UNO-R4-WiFi
+
+[16] FastLED interrupt timing considerations
+https://github.com/FastLED/FastLED/wiki/Interrupt-problems
+
+[17] ArduinoBLE library
+https://github.com/arduino-libraries/ArduinoBLE
+
+[18] Arduino UNO R4 WiFi BLE bridge implementation
+https://github.com/arduino/uno-r4-wifi-usb-bridge/blob/main/UNOR4USBBridge/cmds_ble_bridge.h
+
+[19] Arduino WiFiS3 simple web server example
+https://github.com/arduino/ArduinoCore-renesas/blob/main/libraries/WiFiS3/examples/SimpleWebServerWiFi/SimpleWebServerWiFi.ino
+
+[20] Arduino UNO R4 WiFi cheat sheet
+https://docs.arduino.cc/tutorials/uno-r4-wifi/cheat-sheet
+
+[21] Espressif ESP32-S3 radio coexistence
+https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/coexist.html
+
+[22] Arduino SD library interface
+https://github.com/arduino-libraries/SD/blob/master/src/SD.h
+
+[23] SdFat library
+https://github.com/greiman/SdFat
+
+[24] OWASP File Upload Cheat Sheet
+https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html

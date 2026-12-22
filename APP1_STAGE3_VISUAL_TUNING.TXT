@@ -22,9 +22,12 @@ random weight targets in the 0.70..1.30 range; weights are normalized to mean
 1.0 and transition over 250 ms. Height clipping redistributes excess to bars
 with remaining capacity, preserving the common mean whenever possible.
 
-Palette colors are selected in the App 1 pattern only. The eight approved
-five-stop palettes are stored in the same source file and interpolate by
-absolute logical row 0..59. Palette selection occurs once on initial App 1
+Palette colors are selected in the App 1 pattern only. The eight
+palettes interpolate across fixed logical rows 0..59. Stops at 0%, 15%,
+30%, 48%, 68% and 100% put four colors in the lower half of each bar.
+Palettes 1, 3, 4 and 8 also have a 6% accent on the fifth LED from
+the bottom. Their base colors are cobalt, gold, chartreuse and hot
+pink, respectively. Palette selection occurs once on initial App 1
 entry and once per actual non-diagnostic track change. Pause/resume and
 diagnostic restarts do not select a new palette.
 

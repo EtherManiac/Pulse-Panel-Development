@@ -6,6 +6,15 @@ class AudioPlayer {
   AudioPlayer();
   bool begin(bool initializeStorage = true);
   bool play(const char* filename);
+  struct Bookmark {
+    char name[13] = {};
+    uint32_t position = 0;
+    uint16_t seconds = 0;
+    bool paused = false;
+  };
+  void bookmark(Bookmark& saved);
+  bool resume(const Bookmark& saved);
+  uint16_t volumeRegister();
   // Read-only drop samples stay open while Event Mode owns them. This
   // avoids SD.open's heap allocation and directory scans on every tap.
   struct Sample {
