@@ -30,37 +30,13 @@ const GuitarHeroStage1::NoteChartEntry& GuitarHeroStage1::chartAt(
   return chart_.notes[index];
 }
 
-uint32_t GuitarHeroStage1::scaleChartTimeMs(uint32_t rawTimeMs,
-                                            uint32_t numerator,
-                                            uint32_t denominator) {
-  if (denominator == 0) return rawTimeMs;
-  return static_cast<uint32_t>(
-      (static_cast<uint64_t>(rawTimeMs) * numerator + denominator / 2U) /
-      denominator);
-}
-
-uint32_t GuitarHeroStage1::effectiveHitTimeMs(
-    const NoteChartEntry& note) const {
-  return scaleChartTimeMs(note.hitTimeMs, chart_.timeScaleNumerator,
-                          chart_.timeScaleDenominator);
-}
-
-uint32_t GuitarHeroStage1::effectiveReleaseTimeMs(
-    const NoteChartEntry& note) const {
-  // Scale the raw endpoint, rather than scaling a rounded duration. This
-  // keeps onset and release on one mapping and avoids accumulated rounding.
-  return scaleChartTimeMs(note.hitTimeMs + note.holdMs,
-                          chart_.timeScaleNumerator,
-                          chart_.timeScaleDenominator);
-}
-
 void GuitarHeroStage1::begin(LedPanel& panel, ButtonInputs& buttons,
                              uint32_t nowMs, uint32_t chartZeroMs,
                              const ChartDefinition& chart) {
   chart_ = chart;
   chartZeroMs_ = chartZeroMs;
   resetChart(buttons, nowMs);
-  render(panel, signedTimeDelta(nowMs, chartZeroMs_), nowMs);
+  render(panel, chartTimeAt(nowMs), nowMs);
   panel.showIfDirty();
 }
 
@@ -121,7 +97,7 @@ void GuitarHeroStage1::activateSpawnedNotes(int32_t chartTimeMs) {
   while (nextChartIndex_ < chart_.noteCount) {
     const NoteChartEntry& note = chartAt(nextChartIndex_);
     if (chartTimeMs + static_cast<int32_t>(travelTimeMs) <
-        static_cast<int32_t>(effectiveHitTimeMs(note))) {
+        static_cast<int32_t>(note.hitTimeMs)) {
       break;
     }
 
@@ -143,8 +119,7 @@ void GuitarHeroStage1::processInput(LedPanel& panel, ButtonInputs& buttons,
     const ControlButton button = static_cast<ControlButton>(lane);
     if (!buttons.changed(button)) continue;
     const int32_t eventChartTime =
-        signedTimeDelta(buttons.changedAt(button), chartZeroMs_) +
-        inputCalibrationMs;
+        chartTimeAt(buttons.changedAt(button)) + inputCalibrationMs;
 
     if (buttons.pressed(button)) {
       if (!pressLocked_[lane]) {
@@ -200,7 +175,7 @@ void GuitarHeroStage1::handleRelease(uint8_t lane, int32_t chartTimeMs,
 
   const NoteChartEntry& note = chartAt(runtime.chartIndex);
   const int32_t releaseError =
-      chartTimeMs - static_cast<int32_t>(effectiveReleaseTimeMs(note));
+      chartTimeMs - static_cast<int32_t>(releaseTimeMs(note));
   if (releaseError >= -static_cast<int32_t>(releaseWindowMs) &&
       releaseError <= static_cast<int32_t>(releaseWindowMs)) {
     runtime.state = NoteState::ReleasedSuccess;
@@ -222,7 +197,7 @@ int8_t GuitarHeroStage1::findEligibleNote(uint8_t lane,
     if (note.lane != lane) continue;
 
     const int32_t timingError =
-        chartTimeMs - static_cast<int32_t>(effectiveHitTimeMs(note));
+        chartTimeMs - static_cast<int32_t>(note.hitTimeMs);
     if (timingError > static_cast<int32_t>(initialHitWindowMs) ||
         timingError < -static_cast<int32_t>(initialHitWindowMs)) {
       continue;
@@ -249,12 +224,13 @@ void GuitarHeroStage1::processNoteOutcomes(LedPanel&, int32_t chartTimeMs,
       markFailed(slot, chartTimeMs, nowMs, false);
     } else if (runtime.state == NoteState::CapturedSustain &&
                chartTimeMs > static_cast<int32_t>(
-                   effectiveReleaseTimeMs(note) + releaseWindowMs)) {
+                   releaseTimeMs(note) + releaseWindowMs)) {
       markFailed(slot, chartTimeMs, nowMs, true);
     }
 
+    // A held note can scroll out of view before its release deadline.
+    // Keep its slot until handleRelease or the timeout above resolves it.
     if (runtime.state == NoteState::CapturedTap ||
-        runtime.state == NoteState::CapturedSustain ||
         runtime.state == NoteState::ReleasedSuccess ||
         runtime.state == NoteState::Failed) {
       if (noteFinished(runtime, note, chartTimeMs)) {
@@ -511,7 +487,7 @@ void GuitarHeroStage1::serviceFailureFeedback(uint32_t nowMs) {
 float GuitarHeroStage1::headPosition(const NoteChartEntry& note,
                                      int32_t chartTimeMs) const {
   const int32_t relativeMs =
-      static_cast<int32_t>(effectiveHitTimeMs(note)) - chartTimeMs;
+      static_cast<int32_t>(note.hitTimeMs) - chartTimeMs;
   return static_cast<float>(targetCenterRow) +
          (54.0f * static_cast<float>(relativeMs)) /
              static_cast<float>(travelTimeMs);
@@ -519,7 +495,7 @@ float GuitarHeroStage1::headPosition(const NoteChartEntry& note,
 
 float GuitarHeroStage1::trailingPosition(const NoteChartEntry& note,
                                          int32_t chartTimeMs) const {
-  const int64_t releaseTime = effectiveReleaseTimeMs(note);
+  const int64_t releaseTime = releaseTimeMs(note);
   const int64_t relativeMs = releaseTime - chartTimeMs;
   return static_cast<float>(targetCenterRow) +
          (54.0f * static_cast<float>(relativeMs)) /
@@ -573,7 +549,7 @@ void GuitarHeroStage1::releaseNoteSlot(uint8_t slot) {
 void GuitarHeroStage1::updateChartCompletion(int32_t chartTimeMs) {
   if (chartComplete_ || nextChartIndex_ < chart_.noteCount ||
       activeSlotCount_ != 0 ||
-      chartTimeMs < static_cast<int32_t>(effectiveLastReleaseMs())) {
+      chartTimeMs < static_cast<int32_t>(lastReleaseMs())) {
     return;
   }
   chartComplete_ = true;
@@ -596,7 +572,7 @@ bool GuitarHeroStage1::hasAttributableNote(uint8_t lane,
     const NoteChartEntry& note = chartAt(runtime.chartIndex);
     if (note.lane != lane) continue;
     const int32_t error =
-        chartTimeMs - static_cast<int32_t>(effectiveHitTimeMs(note));
+        chartTimeMs - static_cast<int32_t>(note.hitTimeMs);
     if (error >= -attributionWindowMs && error <= attributionWindowMs) {
       return true;
     }
@@ -646,9 +622,4 @@ uint8_t GuitarHeroStage1::nearestRow(float position) {
 
 bool GuitarHeroStage1::inTargetWindow(float position) {
   return position >= 3.5f && position < 6.5f;
-}
-
-int32_t GuitarHeroStage1::signedTimeDelta(uint32_t timestamp,
-                                          uint32_t reference) {
-  return static_cast<int32_t>(timestamp - reference);
 }

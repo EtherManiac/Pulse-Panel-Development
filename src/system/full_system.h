@@ -17,6 +17,7 @@ class FullSystem {
   void togglePlaylistVisualSet();
   bool untestedPlaylistActive() const { return appManager_.untestedPlaylistActive(); }
   void selectPlaylistVisual(uint8_t number) { appManager_.selectPlaylistVisual(number); }
+  void handleGhSync(GhSyncCommand command) { appManager_.handleGhSync(command); }
   void handleA0DiagnosticsCommand(A0DiagnosticsCommand command);
  private:
   void updateVolumeFromSlider();

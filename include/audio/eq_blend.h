@@ -15,6 +15,11 @@ class EqBlend final {
   void finishLog();
   float level() const { return grid_.level(); }
   float heightGain() const { return grid_.heightGain(); }
+  // Drop unsent EQ console messages when a different logger owns the port.
+  void discardLog() {
+    length_ = offset_ = 0;
+    decisionPending_ = mixPending_ = verboseDue_ = tempoDue_ = false;
+  }
   bool targetUpdated() const { return targetUpdated_; }
 
  private:

@@ -176,6 +176,7 @@ class GuitarHeroApp final : public App {
   void stop(AppContext& context) override;
   void updateButtonLeds(AppContext& context);
   bool menuScreenActive() const;
+  void handleGhSync(AppContext& context, GhSyncCommand command, bool inGame);
   void setDevelopmentMode(bool enabled) { developmentMode_ = enabled; }
 
  private:
@@ -184,7 +185,7 @@ class GuitarHeroApp final : public App {
   static constexpr uint32_t targetRowDelayMs = 1000;
   static constexpr uint32_t targetLightStepMs = 75;
   static constexpr uint32_t targetRowSequenceMs = 375;
-  static constexpr uint8_t songCount = 2;
+  static constexpr uint8_t songCount = 3;
   static constexpr uint8_t maxStarPowerPhrases = 19;
   static constexpr uint32_t menuPreviewDelayMs = 350;
   static constexpr uint32_t menuPreviewTimeoutMs = 20000;
@@ -220,9 +221,8 @@ class GuitarHeroApp final : public App {
     uint32_t lastReleaseMs;
     uint16_t chartCount;
     const GuitarHeroStage1::NoteChartEntry* chartNotes;
-    uint32_t chartTimeScaleNumerator;
-    uint32_t chartTimeScaleDenominator;
     uint8_t phraseCount;
+    GuitarHeroTiming timing{};
   };
 
   struct StarPowerPhrase {
@@ -260,7 +260,7 @@ class GuitarHeroApp final : public App {
   void applyExtraPress();
   bool updateStarPowerPhrase(uint16_t chartIndex, bool success);
   void activateStarPower(AppContext& context);
-  void updateStarPowerVisual(AppContext& context);
+  void updateStarPowerVisual(AppContext& context, int32_t chartTime);
   uint8_t ratingStars() const;
   bool startCue(AppContext& context, const char* filename);
   bool cueFinished(const AppContext& context) const;
@@ -269,8 +269,6 @@ class GuitarHeroApp final : public App {
   static const SongDescriptor& songAt(uint8_t index);
   static const StarPowerPhrase& phraseAt(uint8_t songIndex,
                                          uint8_t phraseIndex);
-  static uint32_t addSignedMs(uint32_t timestamp, int16_t offset);
-  static int32_t signedTimeDelta(uint32_t timestamp, uint32_t reference);
 
   GuitarHeroStage1 stage1_;
   GameState gameState_ = GameState::SongMenu;

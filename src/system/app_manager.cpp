@@ -1,4 +1,5 @@
 #include "system/app_manager.h"
+#include "apps/full_system/gh_sync.h"
 
 #include <Arduino.h>
 
@@ -135,6 +136,7 @@ void AppManager::update(uint32_t nowMs) {
   buttons_.update(nowMs);
   updateButtonLeds();
   controls_.update();
+  if (ghSync.recording()) ghSync.audioService();
   audio_.update();
   audioState_.trackPlaying = audio_.isPlaying();
 
@@ -201,6 +203,13 @@ void AppManager::stop() {
   bootPhase_ = BootPhase::Done;
   transitionPlaying_ = false;
   clearOutputs();
+}
+
+void AppManager::handleGhSync(GhSyncCommand command) {
+  const bool inGame = !booting() && !transitionPlaying_ &&
+                      apps_[activeIndex_].app == &guitarHero_;
+  context_.nowMs = millis();
+  guitarHero_.handleGhSync(context_, command, inGame);
 }
 
 void AppManager::setGuitarHeroDevelopmentMode(bool enabled) {

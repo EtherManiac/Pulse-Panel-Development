@@ -93,6 +93,7 @@ bool SerialStopMonitor::update(bool untestedPlaylist) {
         if (commandLength_ > 0) processCommand();
         commandLength_ = 0;
         commandBuffer_[0] = '\0';
+        if (syncCommand_.action != GhSyncCommand::None) break;
       } else if (commandLength_ < sizeof(commandBuffer_) - 1U) {
         commandBuffer_[commandLength_++] = lower;
         commandBuffer_[commandLength_] = '\0';
@@ -167,7 +168,23 @@ bool SerialStopMonitor::takeA0DiagnosticsCommand(
 }
 
 void SerialStopMonitor::processCommand() {
-  if (commandEquals(commandBuffer_, "gh dev on")) {
+  if (strncmp(commandBuffer_, "gh_sync", 7) == 0) {
+    syncCommand_.action = GhSyncCommand::Invalid;
+    if (commandEquals(commandBuffer_, "gh_sync list")) {
+      syncCommand_.action = GhSyncCommand::List;
+    } else if (commandEquals(commandBuffer_, "gh_sync stop")) {
+      syncCommand_.action = GhSyncCommand::Stop;
+    } else if (strncmp(commandBuffer_, "gh_sync start ", 14) == 0) {
+      const char* p = commandBuffer_ + 14;
+      uint16_t number = 0;
+      while (*p >= '0' && *p <= '9' && number < 256)
+        number = number * 10 + (*p++ - '0');
+      if (!*p && number && number < 256) {
+        syncCommand_.song = number;
+        syncCommand_.action = GhSyncCommand::Start;
+      }
+    }
+  } else if (commandEquals(commandBuffer_, "gh dev on")) {
     guitarHeroDevelopmentMode_ = true;
     guitarHeroDevelopmentModeChanged_ = true;
     serial_->println(F("Guitar Hero development mode: ON (song failure disabled)"));

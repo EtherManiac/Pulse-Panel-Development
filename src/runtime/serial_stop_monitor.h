@@ -1,6 +1,11 @@
 #pragma once
 #include <Arduino.h>
 
+struct GhSyncCommand {
+  enum Action : uint8_t { None, List, Start, Stop, Invalid } action = None;
+  uint8_t song = 0;  // One-based menu number.
+};
+
 enum class A0DiagnosticsCommand : uint8_t {
   Enable,
   Disable,
@@ -32,11 +37,17 @@ class SerialStopMonitor {
   // board is reset.
   bool takeGuitarHeroDevelopmentModeChange(bool& enabled);
   bool takeA0DiagnosticsCommand(A0DiagnosticsCommand& command);
+  GhSyncCommand takeGhSyncCommand() {
+    const auto command = syncCommand_;
+    syncCommand_ = {};
+    return command;
+  }
   bool takePlaylistVisualToggle();
   uint8_t takePlaylistSelection();
 
  private:
   void processCommand();
+  GhSyncCommand syncCommand_;
 
   Stream* serial_ = nullptr;
   bool stopped_ = false;

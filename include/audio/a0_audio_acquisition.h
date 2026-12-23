@@ -51,9 +51,10 @@ class A0AudioAcquisition final {
 
   A0AudioAcquisition();
 
-  bool begin(uint8_t audioPin, uint8_t volumePin, uint8_t widebandPin);
+  bool begin(uint8_t audioPin, uint8_t volumePin, uint8_t widebandPin,
+             bool announce = true);
   void setCapture(DualAudioCapture* capture);
-  void stop();
+  void stop(bool announce = true);
 
   bool active() const { return active_; }
   bool initialized() const { return initialized_; }

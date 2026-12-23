@@ -1,0 +1,47 @@
+Initializing VS1053...
+VS1053 ready
+Initializing SD card...
+SD card ready
+Audio hardware ready
+Commands: t = A0/A2 9008 test, c = cancel, e = A0 EQ test + trace, x/off = stop, r = restart, gh dev on/off/status, a0 diag on/off/reset/status, a0 env trace on/off/status, a0 eq on/off/status, a0 eq trace on/off/status.
+Starting app 1/5: Playlist + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Playlist visual: 26 Ocean Wave
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+A0_ACQ_STOP
+Switching to app 2/5: Equalizer + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+A0_ACQ_STOP
+Switching to app 3/5: Event Only
+Event Mode: Tetris idle home ready; Fireworks selected; randomization off
+Switching to app 4/5: Guitar Hero
+Guitar Hero preview started: 8600.mp3 (Take Me Out)
+Guitar Hero app started; song menu ready.
+Guitar Hero preview started: 8601.mp3 (Free Bird)
+Guitar Hero preview started: 8602.mp3 (Everlong)
+Guitar Hero song confirmed; confirmation cue started.
+Guitar Hero startup cue and target reveal started.
+Guitar Hero startup track complete
+Guitar Hero Everlong visual pre-roll started.
+Guitar Hero playback started: song=Everlong, full_track_id=8702, chart_count=344, timing_request_ms=26090, chart_origin_ms=26235, audio_offset_ms=0, system_sync_offset_ms=145, effective_chart_origin_offset_ms=145, global_scale=9982/10000, song_scale=10000/10000
+Guitar Hero Star Power activated at chart_ms=25625
+Guitar Hero Star Power expired.
+Guitar Hero Star Power activated at chart_ms=53692
+Guitar Hero Star Power expired.
+Guitar Hero Star Power activated at chart_ms=138343
+Guitar Hero Star Power expired.
+Guitar Hero victory: full chart completed.
+Guitar Hero result: score=34900, successes=310, misses=33, extras=26, accuracy=310/343, stars=4, max_streak=42
+Guitar Hero preview started: 8602.mp3 (Everlong)
+Guitar Hero preview started: 8601.mp3 (Free Bird)
+Guitar Hero song confirmed; confirmation cue started.
+Guitar Hero startup cue and target reveal started.
+Guitar Hero startup track complete
+Guitar Hero Free Bird visual pre-roll started.
+Guitar Hero playback started: song=Free Bird, full_track_id=8701, chart_count=1098, timing_request_ms=297391, chart_origin_ms=297536, audio_offset_ms=0, system_sync_offset_ms=145, effective_chart_origin_offset_ms=145, global_scale=9982/10000, song_scale=10000/10000
+Switching to app 5/5: Simon Says
+Simon Says audio accepted: 9006.mp3
+Simon Says App 5 ready

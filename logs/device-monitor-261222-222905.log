@@ -1,0 +1,21 @@
+Initializing VS1053...
+ERROR: VS1053 communication failed
+VS1053 bus diagnostics:
+  DREQ (Arduino D3): LOW
+  Four repeated SCI register samples:
+    #1 MODE=0x0000 STATUS=0x0000 CLOCKF=0x0000 VOLUME=0x0000
+    #2 MODE=0x0000 STATUS=0x0000 CLOCKF=0x0000 VOLUME=0x0000
+    #3 MODE=0x0000 STATUS=0x0000 CLOCKF=0x0000 VOLUME=0x0000
+    #4 MODE=0x0000 STATUS=0x0000 CLOCKF=0x0000 VOLUME=0x0000
+  STATUS version field: 0
+  Diagnosis: DREQ is LOW; check shield power, RESET, and D3 wiring.
+  Diagnosis: SPI reads are stuck LOW; check MISO, SCK, MCS/D7, power, and RESET.
+  Note: software cannot uniquely distinguish MOSI from SCK without a logic analyzer.
+Audio hardware unavailable
+Commands: t = A0/A2 9008 test, c = cancel, e = A0 EQ test + trace, x/off = stop, r = restart, gh dev on/off/status, a0 diag on/off/reset/status, a0 env trace on/off/status, a0 eq on/off/status, a0 eq trace on/off/status.
+Pulse Ignition: 9009.mp3 unavailable, continuing visuals only
+Starting app 1/5: Playlist + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Playlist visual: Iridescent Liquid
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%

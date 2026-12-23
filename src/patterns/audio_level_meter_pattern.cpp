@@ -5,18 +5,18 @@
 #include <stdio.h>
 #include <string.h>
 
+// Compute N * sum(x^2) - sum(x)^2 exactly before converting to float.
+// Subtracting two float powers near the DC bias loses quiet detail.
+float AudioLevelMeterPattern::windowRms(uint32_t sum, uint32_t squares, uint16_t count) {
+  const uint64_t variance = uint64_t(count) * squares - uint64_t(sum) * sum;
+  return sqrtf(static_cast<float>(variance)) / count;
+}
+
 namespace {
 using EqBlendConfig::visualGain;
 using EqBlendConfig::visualGamma;
 using EqBlendConfig::visualRiseTauSeconds;
 using EqBlendConfig::visualFallTauSeconds;
-
-// Compute N * sum(x^2) - sum(x)^2 exactly before converting to float.
-// Subtracting two float powers near the DC bias loses quiet detail.
-float windowRms(uint32_t sum, uint32_t squares, uint16_t count) {
-  const uint64_t variance = uint64_t(count) * squares - uint64_t(sum) * sum;
-  return sqrtf(static_cast<float>(variance)) / count;
-}
 
 constexpr float channelWeightVariation = 0.30f;
 constexpr float channelWeightTransitionSeconds = 0.250f;

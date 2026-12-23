@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include "apps/full_system/gh_sync.h"
 #include "runtime/serial_stop_monitor.h"
 #include "system/full_system.h"
 namespace {
@@ -9,7 +10,7 @@ void setup() {
   systemRunner.begin();
   stopMonitor.begin();
 }
-void loop() {
+static void pollConsole() {
   if (stopMonitor.update(systemRunner.untestedPlaylistActive())) systemRunner.stop();
   bool guitarHeroDevelopmentMode = false;
   if (stopMonitor.takeGuitarHeroDevelopmentModeChange(
@@ -21,11 +22,20 @@ void loop() {
     systemRunner.handleA0DiagnosticsCommand(a0DiagnosticsCommand);
   }
   if (stopMonitor.isStopped()) return;
+  const auto sync = stopMonitor.takeGhSyncCommand();
+  if (sync.action != GhSyncCommand::None) systemRunner.handleGhSync(sync);
   if (stopMonitor.takePlaylistVisualToggle()) {
     systemRunner.togglePlaylistVisualSet();
   }
   if (const uint8_t number = stopMonitor.takePlaylistSelection()) {
     systemRunner.selectPlaylistVisual(number);
   }
-  systemRunner.update();
+}
+
+void loop() {
+  // Never overlap the core's synchronous console writes with an async TX.
+  // Check commands between packets even if the log backlog stays nonempty.
+  if (!ghSync.sending()) pollConsole();
+  if (!stopMonitor.isStopped()) systemRunner.update();
+  ghSync.service();
 }

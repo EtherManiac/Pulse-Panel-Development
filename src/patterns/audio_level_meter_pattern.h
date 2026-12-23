@@ -43,6 +43,8 @@ class AudioLevelMeterPattern final : public Pattern {
   bool acquisitionActive() const;
   bool volumeSliderReading(uint16_t& reading) const;
   friend class AudioBandDiagnostic;
+  friend class GhSync;
+  static float windowRms(uint32_t sum, uint32_t squares, uint16_t count);
  private:
   void recordSample(uint16_t sample, uint32_t sampleUs);
   void recordAcquisitionWindow(const A0AudioAcquisition::Window& window,

@@ -24,6 +24,7 @@ class AppManager {
   void togglePlaylistVisualSet();
   bool untestedPlaylistActive() const;
   void selectPlaylistVisual(uint8_t number);
+  void handleGhSync(GhSyncCommand command);
   void handleA0DiagnosticsCommand(A0DiagnosticsCommand command);
   bool diagnosticVolumeOverrideActive() const;
   bool waitingForMusicStart() const;

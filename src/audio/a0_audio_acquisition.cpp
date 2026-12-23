@@ -27,7 +27,7 @@ A0AudioAcquisition::A0AudioAcquisition()
     : adc_(0, &A0AudioAcquisition::adcCallback, this) {}
 
 bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
-                               uint8_t widebandPin) {
+                               uint8_t widebandPin, bool announce) {
   if (active_) return true;
 
   audioChannel_ = adcChannelForPin(audioPin);
@@ -138,6 +138,7 @@ bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
 
   active_ = true;
   initialized_ = true;
+  if (!announce) return true;
   Serial.print(F("A0_ACQ_INIT,OK,target_hz,"));
   Serial.print(targetSampleRateHz);
   Serial.print(F(",window_ms,"));
@@ -156,7 +157,7 @@ bool A0AudioAcquisition::begin(uint8_t audioPin, uint8_t volumePin,
   return true;
 }
 
-void A0AudioAcquisition::stop() {
+void A0AudioAcquisition::stop(bool announce) {
   if (!initialized_) return;
   active_ = false;
   adcBusy_ = false;
@@ -169,7 +170,7 @@ void A0AudioAcquisition::stop() {
     adcOpen_ = false;
   }
   windowHead_ = windowCount_ = 0;
-  Serial.println(F("A0_ACQ_STOP"));
+  if (announce) Serial.println(F("A0_ACQ_STOP"));
 }
 
 void A0AudioAcquisition::discardWindows() {
