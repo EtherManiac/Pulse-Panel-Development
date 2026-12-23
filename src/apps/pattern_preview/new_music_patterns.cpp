@@ -32,6 +32,17 @@ const char* const patternNames[newMusicPatternCount] = {
     "11 Fire / Energy",      "13 Bar Wave",              "15 Falling Blocks",
     "16 Negative Space",     "17 Orbit",                  "19 Interference Lattice",
     "20 Mosaic Morph",
+    "Aurora Borealis",
+    "Liquid Chamber",
+    "Beat Reactor",
+    "Dual Currents",
+    "Iridescent Liquid",
+    "Chemical Reaction",
+    "Shifting Dunes",
+    "Bioluminescent Growth",
+    "Crystal Growth",
+    "Atmospheric Storm",
+    "Spectral Refraction",
 };
 
 uint8_t scaled(uint8_t value, uint8_t low, uint8_t high) {
@@ -86,6 +97,12 @@ NewMusicPatternId NewMusicPattern::id() const { return id_; }
 void NewMusicPattern::begin(LedPanel&, const VisualContext& context) {
   startedMs_ = context.nowMs;
   lastStepMs_ = context.nowMs;
+  if (id_ >= NewMusicPatternId::AuroraBorealis) {
+    if (id_ == NewMusicPatternId::BeatReactor ||
+        id_ == NewMusicPatternId::DualCurrents) beat_ = {};
+    if (id_ == NewMusicPatternId::LiquidChamber) chooseLiquidPalette();
+    return;
+  }
   // Keep each activation coherent, but allow parameterized patterns to take
   // on a fresh palette/pace when the playlist returns to them.
   randomState_ = (0x13579BDFU + static_cast<uint8_t>(id_) * 7919U) ^
@@ -203,6 +220,19 @@ bool NewMusicPattern::update(LedPanel& panel, const VisualContext& context) {
       break;
     case NewMusicPatternId::MosaicMorph:
       renderMosaicMorph(panel, elapsedMs);
+      break;
+    case NewMusicPatternId::AuroraBorealis:
+    case NewMusicPatternId::LiquidChamber:
+    case NewMusicPatternId::BeatReactor:
+    case NewMusicPatternId::DualCurrents:
+    case NewMusicPatternId::IridescentLiquid:
+    case NewMusicPatternId::ChemicalReaction:
+    case NewMusicPatternId::ShiftingDunes:
+    case NewMusicPatternId::BioluminescentGrowth:
+    case NewMusicPatternId::CrystalGrowth:
+    case NewMusicPatternId::AtmosphericStorm:
+    case NewMusicPatternId::SpectralRefraction:
+      renderPlaylistVisual(panel, context, elapsedMs);
       break;
     case NewMusicPatternId::Count:
       break;

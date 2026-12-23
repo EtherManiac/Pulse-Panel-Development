@@ -46,10 +46,8 @@ constexpr CRGB buttonColors[] = {
 // physical wiring. Position five is therefore the sixth LED from the bottom.
 constexpr uint16_t targetRowPosition = 5;
 
-// 9000 is the one-time system startup cue. 0016 remains the main user track.
 constexpr char introTrack[] = "9000.mp3";
-constexpr bool forceMainTrack0016 = true;
-constexpr char forcedMainTrack[] = "0016.mp3";
+constexpr bool forceTakeMeOut = true;
 
 constexpr uint32_t targetRowDelayMs = 1000;
 constexpr uint32_t targetLightStepMs = 75;
@@ -119,15 +117,16 @@ void loop() {
   }
   if (audioHardwareReady && introTrackFinished && startupComplete) {
     if (!mainPlaybackStarted) {
-      if (forceMainTrack0016) {
-        Serial.println(F("Starting main track: 0016.mp3"));
-        mainPlaybackStarted = audio.play(forcedMainTrack);
+      if (forceTakeMeOut) {
+        Serial.print(F("Starting main track: "));
+        Serial.println(AudioConfig::guitarHeroTakeMeOutTrack);
+        mainPlaybackStarted = audio.play(AudioConfig::guitarHeroTakeMeOutTrack);
       } else {
         mainPlaybackStarted =
             shuffledTracks.begin(audio, AudioConfig::trackCount);
       }
-    } else if (forceMainTrack0016) {
-      if (!audio.isPlaying()) audio.play(forcedMainTrack);
+    } else if (forceTakeMeOut) {
+      if (!audio.isPlaying()) audio.play(AudioConfig::guitarHeroTakeMeOutTrack);
     } else {
       shuffledTracks.update();
     }

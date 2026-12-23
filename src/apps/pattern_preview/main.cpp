@@ -14,11 +14,12 @@
 
 namespace {
 constexpr uint8_t defaultPatternIndex = 0;
-constexpr uint8_t catalogueNumbers[newMusicPatternCount] = {
+constexpr uint8_t catalogueNumbers[] = {
     21, 22, 23, 24, 25, 26, 28,
     5,  6,  7,  8,  9,  10, 11,
     13, 15, 16, 17, 19, 20,
 };
+constexpr uint8_t previewCount = sizeof(catalogueNumbers) / sizeof(catalogueNumbers[0]);
 
 AudioPlayer audio;
 ShuffledTrackPlayer music;
@@ -49,7 +50,7 @@ void updateButtonLeds() {
 }
 
 void selectPattern(uint8_t index, uint32_t nowMs) {
-  const uint8_t selected = index % newMusicPatternCount;
+  const uint8_t selected = index % previewCount;
   pattern.setPattern(static_cast<NewMusicPatternId>(selected));
   const VisualContext context{nowMs, audioState, controlState};
   panel.clear();

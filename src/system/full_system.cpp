@@ -14,15 +14,18 @@ void FullSystem::begin() {
   Serial.begin(115200);
   panel_.begin();
   buttonLeds_.begin();
-  // Do not claim the framework ADC before Playlist installs its independent
-  // timer-paced scan controller. A startup entropy sample is not worth
-  // creating an ADC ownership conflict; micros() is sufficient for the
-  // existing visual randomization.
-  randomSeed(micros());
 
   const bool audioReady = audio_.begin();
   Serial.println(audioReady ? F("Audio hardware ready")
                             : F("Audio hardware unavailable"));
+
+  // On the Uno R4, random() uses hardware until the first randomSeed().
+  // Take one draw for the song and visual shuffle, leaving the audio ADC alone.
+  // If hardware initialization fails, fall back to timing after SD startup.
+  const long hardwareDraw = random(0x7fffffffL);
+  const uint32_t seed = micros() ^ (hardwareDraw > 0 ? uint32_t(hardwareDraw) : 0U);
+  randomSeed(seed ? seed : 1U);
+
   appManager_.begin();
   updateVolumeFromSlider();
 }
@@ -49,9 +52,10 @@ void FullSystem::updateVolumeFromSlider() {
     if (appManager_.waitingForMusicStart()) return;
     reading = static_cast<uint16_t>(analogRead(Pins::volumeSlider));
   }
-  reading = constrain(reading, 0, AudioConfig::volumeSliderAdcMax);
+  reading = constrain(reading, AudioConfig::volumeSliderAdcMin,
+                      AudioConfig::volumeSliderAdcMax);
   const uint8_t attenuation = static_cast<uint8_t>(map(
-      reading, 0, AudioConfig::volumeSliderAdcMax,
+      reading, AudioConfig::volumeSliderAdcMin, AudioConfig::volumeSliderAdcMax,
       AudioConfig::volumeSliderMinAttenuation,
       AudioConfig::volumeSliderMaxAttenuation));
 
@@ -66,6 +70,10 @@ void FullSystem::stop() { appManager_.stop(); }
 
 void FullSystem::setGuitarHeroDevelopmentMode(bool enabled) {
   appManager_.setGuitarHeroDevelopmentMode(enabled);
+}
+
+void FullSystem::togglePlaylistVisualSet() {
+  appManager_.togglePlaylistVisualSet();
 }
 
 void FullSystem::handleA0DiagnosticsCommand(A0DiagnosticsCommand command) {

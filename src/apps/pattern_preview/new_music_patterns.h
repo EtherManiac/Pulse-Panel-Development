@@ -23,12 +23,28 @@ enum class NewMusicPatternId : uint8_t {
   Orbit,
   InterferenceLattice,
   MosaicMorph,
+  AuroraBorealis,
+  LiquidChamber,
+  BeatReactor,
+  DualCurrents,
+  IridescentLiquid,
+  ChemicalReaction,
+  ShiftingDunes,
+  BioluminescentGrowth,
+  CrystalGrowth,
+  AtmosphericStorm,
+  SpectralRefraction,
+  // Append future manual-only selections here, before Count.
   Count,
 };
 
 constexpr uint8_t newMusicPatternCount =
     static_cast<uint8_t>(NewMusicPatternId::Count);
 
+constexpr uint8_t firstUntestedPattern =
+    static_cast<uint8_t>(NewMusicPatternId::SpectralRefraction) + 1;
+constexpr uint8_t untestedPatternCount = newMusicPatternCount - firstUntestedPattern;
+static_assert(untestedPatternCount <= 99, "Serial selections use at most two digits");
 const char* newMusicPatternName(NewMusicPatternId id);
 
 // One reusable preview object owns the bounded state for the selected pattern.
@@ -69,6 +85,23 @@ class NewMusicPattern final : public Pattern {
   void renderOrbit(LedPanel& panel, uint32_t elapsedMs);
   void renderInterferenceLattice(LedPanel& panel, uint32_t elapsedMs);
   void renderMosaicMorph(LedPanel& panel, uint32_t elapsedMs);
+
+  // Local visual timing only. Never feeds back into the shared beat grid.
+  struct BeatMotion {
+    uint32_t hits[3] = {};
+    uint32_t period = 500;
+    uint8_t count = 0, color = 0;
+    bool bassHigh = false, wideHigh = false;
+    void advanceWholeBeat(uint32_t ms, const MusicAnalysis* music);
+    void push(uint32_t ms);
+    uint8_t hitBass[3] = {}, hitWide = 0;
+    bool anchored = false;
+    float flow = 0;
+  } beat_;
+  void chooseLiquidPalette();
+  uint8_t liquidPalette_ = 0xFF;
+  void renderPlaylistVisual(LedPanel& panel, const VisualContext& context,
+                            uint32_t elapsedMs);
 
   uint32_t nextRandom();
   uint8_t randomByte(uint8_t limit);

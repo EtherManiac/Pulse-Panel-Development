@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 // Pulse Panel Revival App 4: supplied GH Smash Hits PART GUITAR Medium.
-// Times are milliseconds relative to decoded 0016.mp3 sample zero.
+// Times are milliseconds relative to decoded 8700.mp3 sample zero.
 // One row per lane note; equal hit times are simultaneous chords.
 // holdMs=0 is a tap. Onset/lane preserved; short same-lane hold-end gaps adapted.
 // This is an independent data namespace; adapt to the existing chart type if needed.

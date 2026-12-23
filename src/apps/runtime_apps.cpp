@@ -26,24 +26,6 @@ constexpr CRGB guitarHeroMenuColors[] = {
     CRGB(255, 70, 0),    // Free Bird
 };
 
-constexpr ControlButton guitarHeroCalibrationCode[4] = {
-    ControlButton::Previous,
-    ControlButton::Previous,
-    ControlButton::Mode,
-    ControlButton::PausePlay,
-};
-
-const __FlashStringHelper* calibrationButtonName(uint8_t index) {
-  switch (static_cast<ControlButton>(index)) {
-    case ControlButton::Event: return F("Event");
-    case ControlButton::Previous: return F("Previous");
-    case ControlButton::PausePlay: return F("PausePlay");
-    case ControlButton::Next: return F("Next");
-    case ControlButton::Mode: return F("Mode");
-  }
-  return F("Unknown");
-}
-
 void stopCommon(AppContext& context) {
   context.audio.stop();
   // AppManager owns clearing the panel during a completed stop or immediately
@@ -394,13 +376,46 @@ void PlaylistEventApp::resetVisualSelection() {
   visualPatternIndex_ = playlistVisualCount;
 }
 
+void PlaylistEventApp::toggleVisualSet(AppContext& context) {
+  if (!untestedPatternCount) {
+    Serial.println(F("No untested visuals. Normal rotation continues."));
+    return;
+  }
+  untestedVisuals_ = !untestedVisuals_;
+  audioMeterPattern().finishBlendLog();
+  if (untestedVisuals_) {
+    Serial.print(F("Untested: 1-"));
+    Serial.print(untestedPatternCount);
+    Serial.println(F(" + Enter selects, u exits. Music buttons unchanged."));
+    selectUntested(context, 1);
+  } else {
+    Serial.println(F("Playlist visuals: Normal"));
+    beginVisualPattern(context, chooseNextVisualPattern());
+  }
+}
+
+void PlaylistEventApp::selectUntested(AppContext& context, uint8_t number) {
+  if (!untestedVisuals_) return;
+  if (!number || number > untestedPatternCount) {
+    Serial.println(F("No visual with that number."));
+    return;
+  }
+  const auto id = static_cast<NewMusicPatternId>(firstUntestedPattern + number - 1);
+  visuals_.setPattern(id);
+  visuals_.begin(context.panel, {context.nowMs, context.audioState, context.controlState});
+  Serial.print(F("Untested "));
+  Serial.print(number);
+  Serial.print(F(" - "));
+  Serial.println(newMusicPatternName(id));
+}
+
 uint8_t PlaylistEventApp::chooseNextVisualPattern() {
   uint16_t totalWeight = 0;
   for (uint8_t index = 0; index < playlistVisualCount; ++index) {
     if (index != visualPatternIndex_) totalWeight += visualPickWeights_[index];
   }
 
-  if (totalWeight == 0) return 0;
+  if (totalWeight == 0) return visualPatternIndex_;
 
   uint16_t roll = static_cast<uint16_t>(random(totalWeight));
   uint8_t selected = 0;
@@ -432,7 +447,7 @@ void PlaylistEventApp::beginVisualPattern(AppContext& context, uint8_t index) {
   visualPatternStartedMs_ = context.nowMs;
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
-  if (visualPatternIndex_ < newMusicPatternCount) {
+  if (visualPatternIndex_ < legacyIndex) {
     visuals_.setPattern(static_cast<NewMusicPatternId>(visualPatternIndex_));
     visuals_.begin(context.panel, visualContext);
     Serial.print(F("Playlist visual: "));
@@ -448,7 +463,17 @@ void PlaylistEventApp::beginVisualPattern(AppContext& context, uint8_t index) {
 
 void PlaylistEventApp::begin(AppContext& context) {
   context.panel.clear();
+  untestedVisuals_ = false;
   resetVisualSelection();
+  if (firstEntry_) {
+    // Treat EQ as the previous draw only at boot. App 1 should look
+    // distinct from App 2 until the first normal background rotation.
+    visualPatternIndex_ = equalizerIndex;
+    firstEntry_ = false;
+  }
+  if (untestedPatternCount) {
+    Serial.println(F("Playlist visuals: Normal. Press u to toggle Untested."));
+  }
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
   // Initialize the one shared meter once per mode, never on visual changes.
@@ -470,17 +495,20 @@ void PlaylistEventApp::update(AppContext& context) {
   if (lastTrackSerial_ != tracks_.trackSerial()) {
     lastTrackSerial_ = tracks_.trackSerial();
     meter.resetTrackNormalization();
-    if (visualPatternIndex_ == equalizerIndex) meter.selectNewTrackPalette();
+    if (!untestedVisuals_ && visualPatternIndex_ == equalizerIndex) {
+      meter.selectNewTrackPalette();
+    }
   }
   const VisualContext visualContext{context.nowMs, context.audioState,
                                     context.controlState};
   // Keep the blend and beat grid warm without touching the other visuals' pixels.
   meter.analyze(visualContext);
-  if (context.nowMs - visualPatternStartedMs_ >= patternDurationMs) {
+  if (!untestedVisuals_ &&
+      context.nowMs - visualPatternStartedMs_ >= patternDurationMs) {
     meter.finishBlendLog();
     beginVisualPattern(context, chooseNextVisualPattern());
   }
-  if (visualPatternIndex_ < newMusicPatternCount) {
+  if (untestedVisuals_ || visualPatternIndex_ < legacyIndex) {
     visuals_.update(context.panel, visualContext);
   } else if (visualPatternIndex_ == legacyIndex) {
     legacyVisual_.update(context.panel, visualContext);
@@ -931,15 +959,11 @@ const GuitarHeroApp::StarPowerPhrase& GuitarHeroApp::phraseAt(
 }
 
 void GuitarHeroApp::begin(AppContext& context) {
-  context.buttonLeds.setSuppressed(false);
   // App 4 does not depend on the A0 audio-analysis input. Keep the existing
   // pseudo-random visual seed without touching the audio feedback pin.
   randomSeed(micros());
   context.audio.stop();
   context.panel.clear();
-  calibrationState_ = CalibrationState::Inactive;
-  calibrationCodeStep_ = 0;
-  calibrationCodeDeadlineMs_ = 0;
   selectedSong_ = 0;
   resetGameplay();
   enterMenu(context, true);
@@ -947,15 +971,6 @@ void GuitarHeroApp::begin(AppContext& context) {
 }
 
 void GuitarHeroApp::update(AppContext& context) {
-  if (calibrationState_ != CalibrationState::Inactive) {
-    updateCalibration(context);
-    return;
-  }
-
-  // The calibration implementation remains available in source but its
-  // hidden entry gesture is deliberately unwired for the current firmware.
-  if (calibrationEntryEnabled && updateCalibrationEntryCode(context)) return;
-
   switch (gameState_) {
     case GameState::SongMenu:
     case GameState::PreviewPlaying:
@@ -986,16 +1001,13 @@ void GuitarHeroApp::update(AppContext& context) {
 }
 
 void GuitarHeroApp::stop(AppContext& context) {
-  abortCalibrationForStop();
   context.audio.stop();
   stage1_.stop(context.panel);
-  context.buttonLeds.setSuppressed(false);
   stopCommon(context);
 }
 
 void GuitarHeroApp::updateButtonLeds(AppContext& context) {
-  if (calibrationState_ != CalibrationState::Inactive ||
-      gameState_ == GameState::Failure || gameState_ == GameState::Victory ||
+  if (gameState_ == GameState::Failure || gameState_ == GameState::Victory ||
       gameState_ == GameState::Rating) {
     context.buttonLeds.clear();
     return;
@@ -1665,485 +1677,5 @@ uint32_t GuitarHeroApp::addSignedMs(uint32_t timestamp, int16_t offset) {
 
 int32_t GuitarHeroApp::signedTimeDelta(uint32_t timestamp,
                                        uint32_t reference) {
-  return static_cast<int32_t>(timestamp - reference);
-}
-
-int8_t GuitarHeroApp::freshButton(const AppContext& context) {
-  int8_t result = -1;
-  for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
-    const ControlButton button = static_cast<ControlButton>(index);
-    if (!context.buttons.changed(button) || !context.buttons.pressed(button)) {
-      continue;
-    }
-    if (result >= 0) return -2;
-    result = static_cast<int8_t>(index);
-  }
-  return result;
-}
-
-bool GuitarHeroApp::updateCalibrationEntryCode(AppContext& context) {
-  if (calibrationCodeStep_ != 0 &&
-      static_cast<int32_t>(context.nowMs - calibrationCodeDeadlineMs_) >= 0) {
-    calibrationCodeStep_ = 0;
-    calibrationCodeDeadlineMs_ = 0;
-  }
-
-  const int8_t pressed = freshButton(context);
-  if (pressed < 0) return false;
-  const ControlButton button = static_cast<ControlButton>(pressed);
-
-  if (calibrationCodeStep_ == 0) {
-    if (button != guitarHeroCalibrationCode[0]) return false;
-    calibrationCodeStep_ = 1;
-    calibrationCodeDeadlineMs_ = context.nowMs + calibrationCodeWindowMs;
-    return false;
-  }
-
-  if (button != guitarHeroCalibrationCode[calibrationCodeStep_]) {
-    calibrationCodeStep_ = 0;
-    calibrationCodeDeadlineMs_ = 0;
-    return false;
-  }
-
-  ++calibrationCodeStep_;
-  calibrationCodeDeadlineMs_ = context.nowMs + calibrationCodeWindowMs;
-  if (calibrationCodeStep_ < 4) return false;
-
-  calibrationCodeStep_ = 0;
-  calibrationCodeDeadlineMs_ = 0;
-  enterCalibration(context);
-  return true;
-}
-
-void GuitarHeroApp::enterCalibration(AppContext& context) {
-  context.audio.stop();
-  stage1_.stop(context.panel);
-  context.panel.clear();
-  context.panel.showIfDirty();
-  context.buttonLeds.setSuppressed(true);
-  context.buttonLeds.clear();
-
-  calibrationState_ = CalibrationState::WaitRelease;
-  calibrationStatus_ = CalibrationStatus::Complete;
-  calibrationPressCount_ = 0;
-  calibrationDroppedCount_ = 0;
-  calibrationRequestUs_ = 0;
-  calibrationRequestMs_ = 0;
-  calibrationAcceptedUs_ = 0;
-  calibrationFirstFeedUs_ = 0;
-  calibrationPlaybackEndUs_ = 0;
-  calibrationUncorrectedOriginUs_ = 0;
-  calibrationNormalOriginUs_ = 0;
-  calibrationLastPollUs_ = micros();
-  calibrationMaxPollGapUs_ = 0;
-  calibrationExportPressIndex_ = 0;
-  calibrationExportBeatIndex_ = 0;
-  Serial.println(F("Guitar Hero calibration armed; release all buttons."));
-}
-
-void GuitarHeroApp::updateCalibration(AppContext& context) {
-  context.buttonLeds.clear();
-
-  switch (calibrationState_) {
-    case CalibrationState::WaitRelease:
-      for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
-        if (context.buttons.pressed(static_cast<ControlButton>(index))) return;
-      }
-      startCalibrationPlayback(context);
-      return;
-
-    case CalibrationState::Playing: {
-      captureCalibrationPresses(context);
-      const uint32_t nowUs = micros();
-      const uint32_t elapsedUs = signedUsDelta(nowUs, calibrationAcceptedUs_);
-      if (!context.audio.isPlaying()) {
-        calibrationPlaybackEndUs_ = nowUs;
-        calibrationStatus_ =
-            elapsedUs >= static_cast<int32_t>(calibrationExpectedDurationMs * 1000UL -
-                                               2000000UL)
-                ? CalibrationStatus::Complete
-                : CalibrationStatus::PlaybackFailed;
-        beginCalibrationExport(context, calibrationStatus_);
-      } else if (elapsedUs >=
-                 static_cast<int32_t>(calibrationPlaybackTimeoutMs * 1000UL)) {
-        context.audio.stop();
-        calibrationPlaybackEndUs_ = nowUs;
-        beginCalibrationExport(context, CalibrationStatus::Timeout);
-      }
-      return;
-    }
-
-    case CalibrationState::ExportMetadata:
-      exportCalibrationMetadata();
-      calibrationState_ = CalibrationState::ExportPressHeader;
-      return;
-
-    case CalibrationState::ExportPressHeader:
-      exportCalibrationPressHeader();
-      calibrationExportPressIndex_ = 0;
-      calibrationState_ = CalibrationState::ExportPressRows;
-      return;
-
-    case CalibrationState::ExportPressRows:
-      if (calibrationExportPressIndex_ < calibrationPressCount_) {
-        exportCalibrationPressRow(calibrationExportPressIndex_++);
-      } else {
-        calibrationState_ = CalibrationState::ExportBeatHeader;
-      }
-      return;
-
-    case CalibrationState::ExportBeatHeader:
-      exportCalibrationBeatHeader();
-      calibrationExportBeatIndex_ = 0;
-      calibrationState_ = CalibrationState::ExportBeatRows;
-      return;
-
-    case CalibrationState::ExportBeatRows:
-      if (calibrationExportBeatIndex_ < calibrationExpectedClickCount) {
-        exportCalibrationBeatRow(calibrationExportBeatIndex_++);
-      } else {
-        finishCalibrationExport(context);
-      }
-      return;
-
-    case CalibrationState::Inactive:
-      return;
-  }
-}
-
-void GuitarHeroApp::startCalibrationPlayback(AppContext& context) {
-  calibrationSessionId_++;
-  if (calibrationSessionId_ == 0) calibrationSessionId_ = 1;
-  calibrationPressCount_ = 0;
-  calibrationDroppedCount_ = 0;
-  calibrationFirstFeedUs_ = 0;
-  calibrationPlaybackEndUs_ = 0;
-  calibrationUncorrectedOriginUs_ = 0;
-  calibrationMaxPollGapUs_ = 0;
-
-  char filename[13];
-  snprintf(filename, sizeof(filename), "%04u.mp3",
-           static_cast<unsigned>(AudioConfig::guitarHeroCalibrationTrackId));
-  calibrationRequestUs_ = micros();
-  calibrationRequestMs_ = millis();
-  const bool accepted = context.audio.play(filename);
-  calibrationAcceptedUs_ = micros();
-  calibrationUncorrectedOriginUs_ = calibrationAcceptedUs_;
-  calibrationNormalOriginUs_ = addSignedUs(
-      calibrationAcceptedUs_,
-      static_cast<int32_t>(GuitarHeroStage1::audioStartLatencyMs) * 1000L);
-
-  if (!accepted) {
-    calibrationStatus_ = CalibrationStatus::StartFailed;
-    calibrationPlaybackEndUs_ = calibrationAcceptedUs_;
-    beginCalibrationExport(context, calibrationStatus_);
-    return;
-  }
-
-  calibrationLastPollUs_ = calibrationAcceptedUs_;
-  calibrationState_ = CalibrationState::Playing;
-}
-
-void GuitarHeroApp::captureCalibrationPresses(AppContext& context) {
-  const uint32_t nowUs = micros();
-  const uint32_t pollGapUs = nowUs - calibrationLastPollUs_;
-  if (pollGapUs > calibrationMaxPollGapUs_) {
-    calibrationMaxPollGapUs_ = pollGapUs;
-  }
-  calibrationLastPollUs_ = nowUs;
-
-  for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {
-    const ControlButton button = static_cast<ControlButton>(index);
-    if (!context.buttons.changed(button) || !context.buttons.pressed(button)) {
-      continue;
-    }
-
-    if (calibrationPressCount_ >= calibrationMaxPresses) {
-      ++calibrationDroppedCount_;
-      continue;
-    }
-
-    CalibrationPress& record = calibrationPresses_[calibrationPressCount_++];
-    record.rawElapsedUs = signedUsDelta(
-        context.buttons.changedAtMicros(button), calibrationRequestUs_);
-    record.debouncedElapsedUs = signedUsDelta(
-        context.buttons.debouncedAtMicros(button), calibrationRequestUs_);
-    const int32_t judgeElapsedMs = signedTimeDelta(
-        context.buttons.changedAt(button), calibrationRequestMs_);
-    record.judgeElapsedUs = judgeElapsedMs * 1000L;
-    record.buttonIndex = index;
-    record.rawAvailable = true;
-  }
-}
-
-void GuitarHeroApp::beginCalibrationExport(AppContext& context,
-                                            CalibrationStatus status) {
-  (void)context;
-  calibrationStatus_ = status;
-  prepareCalibrationMatches();
-  calibrationExportPressIndex_ = 0;
-  calibrationExportBeatIndex_ = 0;
-  calibrationState_ = CalibrationState::ExportMetadata;
-}
-
-void GuitarHeroApp::prepareCalibrationMatches() {
-  for (uint8_t click = 0; click < calibrationExpectedClickCount; ++click) {
-    calibrationMatchedPress_[click] = -1;
-  }
-
-  const int32_t normalOffsetUs = signedUsDelta(
-      calibrationUncorrectedOriginUs_, calibrationRequestUs_);
-  for (uint16_t pressIndex = 0; pressIndex < calibrationPressCount_;
-       ++pressIndex) {
-    const int32_t elapsedUs =
-        calibrationPresses_[pressIndex].judgeElapsedUs - normalOffsetUs;
-    if (elapsedUs < static_cast<int32_t>(calibrationFirstClickMs * 1000UL +
-                                         calibrationCountInClickCount *
-                                             calibrationClickIntervalMs * 1000UL) ||
-        elapsedUs > static_cast<int32_t>((calibrationFirstClickMs +
-                                          107UL * calibrationClickIntervalMs) *
-                                         1000UL)) {
-      continue;
-    }
-
-    int8_t nearest = -1;
-    int32_t nearestError = 0;
-    for (uint8_t click = calibrationCountInClickCount;
-         click < calibrationExpectedClickCount; ++click) {
-      const int32_t expectedUs = static_cast<int32_t>(
-          (calibrationFirstClickMs +
-           static_cast<uint32_t>(click) * calibrationClickIntervalMs) *
-          1000UL);
-      const int32_t error = elapsedUs - expectedUs;
-      const int32_t absoluteError = error < 0 ? -error : error;
-      if (nearest < 0 || absoluteError < (nearestError < 0 ? -nearestError
-                                                           : nearestError)) {
-        nearest = static_cast<int8_t>(click);
-        nearestError = error;
-      }
-    }
-
-    if (nearest >= 0 &&
-        (nearestError < 0 ? -nearestError : nearestError) <=
-            static_cast<int32_t>(calibrationMatchRadiusMs * 1000UL)) {
-      int16_t& selected = calibrationMatchedPress_[nearest];
-      if (selected < 0) {
-        selected = static_cast<int16_t>(pressIndex);
-      } else {
-        const int32_t selectedElapsed =
-            calibrationPresses_[selected].judgeElapsedUs - normalOffsetUs;
-        const int32_t selectedExpectedUs = static_cast<int32_t>(
-            (calibrationFirstClickMs +
-             static_cast<uint32_t>(nearest) * calibrationClickIntervalMs) *
-            1000UL);
-        const int32_t selectedError = selectedElapsed - selectedExpectedUs;
-        const int32_t selectedAbsolute =
-            selectedError < 0 ? -selectedError : selectedError;
-        const int32_t currentAbsolute =
-            nearestError < 0 ? -nearestError : nearestError;
-        if (currentAbsolute < selectedAbsolute) {
-          selected = static_cast<int16_t>(pressIndex);
-        }
-      }
-    }
-  }
-}
-
-void GuitarHeroApp::exportCalibrationMetadata() {
-  Serial.print(F("CAL_SESSION_BEGIN,"));
-  Serial.println(calibrationSessionId_);
-  Serial.println(F("session_id,schema_version,status,track_id,expected_click_count,countin_click_count,expected_duration_ms,clock_reference,request_us,accepted_us,first_feed_us,playback_end_us,normal_timeline_origin_us,existing_audio_offset_ms,existing_input_offset_ms,chart_scale,clock_resolution_us,press_count,dropped_count,max_poll_gap_us"));
-  Serial.print(calibrationSessionId_);
-  Serial.print(F(",1,"));
-  Serial.print(calibrationStatusName(calibrationStatus_));
-  Serial.print(F(","));
-  Serial.print(AudioConfig::guitarHeroCalibrationTrackId);
-  Serial.print(F(",108,8,67000,micros_since_boot_press_elapsed_from_request,"));
-  Serial.print(calibrationRequestUs_);
-  Serial.print(F(","));
-  Serial.print(calibrationAcceptedUs_);
-  Serial.print(F(",,"));
-  if (calibrationPlaybackEndUs_ != 0) Serial.print(calibrationPlaybackEndUs_);
-  Serial.print(F(","));
-  Serial.print(calibrationNormalOriginUs_);
-  Serial.print(F(","));
-  Serial.print(GuitarHeroStage1::audioStartLatencyMs);
-  Serial.print(F(","));
-  Serial.print(GuitarHeroStage1::inputCalibrationMs);
-  Serial.print(F(",1.000000,"));
-  Serial.print(calibrationClockResolutionUs);
-  Serial.print(F(","));
-  Serial.print(calibrationPressCount_);
-  Serial.print(F(","));
-  Serial.print(calibrationDroppedCount_);
-  Serial.print(F(","));
-  Serial.println(calibrationMaxPollGapUs_);
-  Serial.print(F("CAL_INFO,uncorrected_timeline_origin_us,"));
-  Serial.println(calibrationUncorrectedOriginUs_);
-  Serial.println(F("# elapsed_from_normal_origin_us and provisional_error_us use the uncorrected playback request reference; corrected App 4 origin is reported in normal_timeline_origin_us"));
-  Serial.println(F("# first_feed_us is unavailable from the current audio API"));
-}
-
-void GuitarHeroApp::exportCalibrationPressHeader() {
-  Serial.println(F("session_id,press_index,button_index,button_name,raw_edge_us,debounced_edge_us,judge_edge_us,raw_available,elapsed_from_request_us,elapsed_from_normal_origin_us,nearest_click_index,expected_click_ms,provisional_error_us,region,match_status"));
-}
-
-void GuitarHeroApp::exportCalibrationPressRow(uint16_t index) {
-  const CalibrationPress& press = calibrationPresses_[index];
-  const int32_t normalOffsetUs = signedUsDelta(
-      calibrationUncorrectedOriginUs_, calibrationRequestUs_);
-  const int32_t elapsedNormalUs = press.judgeElapsedUs - normalOffsetUs;
-
-  int8_t nearest = 0;
-  int32_t nearestError = elapsedNormalUs -
-      static_cast<int32_t>(calibrationFirstClickMs * 1000UL);
-  for (uint8_t click = 1; click < calibrationExpectedClickCount; ++click) {
-    const int32_t expectedUs = static_cast<int32_t>(
-        (calibrationFirstClickMs +
-         static_cast<uint32_t>(click) * calibrationClickIntervalMs) * 1000UL);
-    const int32_t error = elapsedNormalUs - expectedUs;
-    const int32_t absoluteError = error < 0 ? -error : error;
-    const int32_t nearestAbsolute =
-        nearestError < 0 ? -nearestError : nearestError;
-    if (absoluteError < nearestAbsolute) {
-      nearest = static_cast<int8_t>(click);
-      nearestError = error;
-    }
-  }
-
-  const bool inMeasurement = elapsedNormalUs >=
-                                 static_cast<int32_t>((calibrationFirstClickMs +
-                                                       calibrationCountInClickCount *
-                                                           calibrationClickIntervalMs) *
-                                                      1000UL) &&
-                             elapsedNormalUs <= static_cast<int32_t>(
-                                 (calibrationFirstClickMs + 107UL *
-                                  calibrationClickIntervalMs) * 1000UL);
-  const bool withinRadius = inMeasurement &&
-      (nearestError < 0 ? -nearestError : nearestError) <=
-          static_cast<int32_t>(calibrationMatchRadiusMs * 1000UL);
-  const bool matched = withinRadius &&
-      calibrationMatchedPress_[nearest] == static_cast<int16_t>(index);
-
-  Serial.print(calibrationSessionId_);
-  Serial.print(F(","));
-  Serial.print(index);
-  Serial.print(F(","));
-  Serial.print(press.buttonIndex);
-  Serial.print(F(","));
-  Serial.print(calibrationButtonName(press.buttonIndex));
-  Serial.print(F(","));
-  if (press.rawAvailable) {
-    Serial.print(addSignedUs(calibrationRequestUs_, press.rawElapsedUs));
-  }
-  Serial.print(F(","));
-  Serial.print(addSignedUs(calibrationRequestUs_, press.debouncedElapsedUs));
-  Serial.print(F(","));
-  Serial.print(addSignedUs(calibrationRequestUs_, press.judgeElapsedUs));
-  Serial.print(F(","));
-  Serial.print(press.rawAvailable ? 1 : 0);
-  Serial.print(F(","));
-  Serial.print(press.judgeElapsedUs);
-  Serial.print(F(","));
-  Serial.print(elapsedNormalUs);
-  Serial.print(F(","));
-  Serial.print(nearest);
-  Serial.print(F(","));
-  Serial.print(calibrationFirstClickMs +
-               static_cast<uint32_t>(nearest) * calibrationClickIntervalMs);
-  Serial.print(F(","));
-  Serial.print(nearestError);
-  Serial.print(F(","));
-  if (elapsedNormalUs < static_cast<int32_t>(calibrationFirstClickMs * 1000UL)) {
-    Serial.print(F("before_first"));
-    Serial.print(F(",unmatched"));
-  } else if (elapsedNormalUs < static_cast<int32_t>(
-                 (calibrationFirstClickMs + calibrationCountInClickCount *
-                  calibrationClickIntervalMs) * 1000UL)) {
-    Serial.print(F("count-in,count-in"));
-  } else if (elapsedNormalUs <= static_cast<int32_t>(
-                 (calibrationFirstClickMs + 107UL * calibrationClickIntervalMs) *
-                 1000UL)) {
-    Serial.print(F("measurement,"));
-    if (!withinRadius) {
-      Serial.print(F("unmatched"));
-    } else if (matched) {
-      Serial.print(F("matched"));
-    } else {
-      Serial.print(F("duplicate"));
-    }
-  } else {
-    Serial.print(F("trailing,unmatched"));
-  }
-  Serial.println();
-}
-
-void GuitarHeroApp::exportCalibrationBeatHeader() {
-  Serial.println(F("session_id,click_index,expected_click_ms,phase,matched_press_index,provisional_error_us,match_status"));
-}
-
-void GuitarHeroApp::exportCalibrationBeatRow(uint8_t clickIndex) {
-  Serial.print(calibrationSessionId_);
-  Serial.print(F(","));
-  Serial.print(clickIndex);
-  Serial.print(F(","));
-  Serial.print(calibrationFirstClickMs +
-               static_cast<uint32_t>(clickIndex) * calibrationClickIntervalMs);
-  Serial.print(F(","));
-  Serial.print(clickIndex < calibrationCountInClickCount ? F("count-in")
-                                                        : F("measurement"));
-  Serial.print(F(","));
-  const int16_t matched = calibrationMatchedPress_[clickIndex];
-  if (matched < 0) {
-    Serial.println(F(",,missing"));
-    return;
-  }
-  const int32_t normalOffsetUs = signedUsDelta(
-      calibrationUncorrectedOriginUs_, calibrationRequestUs_);
-  const int32_t expectedUs = static_cast<int32_t>(
-      (calibrationFirstClickMs +
-       static_cast<uint32_t>(clickIndex) * calibrationClickIntervalMs) * 1000UL);
-  const int32_t error = calibrationPresses_[matched].judgeElapsedUs -
-                        normalOffsetUs - expectedUs;
-  Serial.print(matched);
-  Serial.print(F(","));
-  Serial.print(error);
-  Serial.println(F(",matched"));
-}
-
-void GuitarHeroApp::finishCalibrationExport(AppContext& context) {
-  Serial.print(F("CAL_SESSION_END,"));
-  Serial.println(calibrationSessionId_);
-  context.buttonLeds.setSuppressed(false);
-  begin(context);
-}
-
-void GuitarHeroApp::abortCalibrationForStop() {
-  if (calibrationState_ == CalibrationState::Inactive) return;
-  Serial.print(F("CAL_SESSION_ABORTED,"));
-  Serial.print(calibrationSessionId_);
-  Serial.print(F(","));
-  Serial.println(calibrationStatusName(CalibrationStatus::Aborted));
-  calibrationState_ = CalibrationState::Inactive;
-}
-
-const __FlashStringHelper* GuitarHeroApp::calibrationStatusName(
-    CalibrationStatus status) {
-  switch (status) {
-    case CalibrationStatus::Complete: return F("complete");
-    case CalibrationStatus::StartFailed: return F("start_failed");
-    case CalibrationStatus::PlaybackFailed: return F("playback_failed");
-    case CalibrationStatus::Timeout: return F("timeout");
-    case CalibrationStatus::Aborted: return F("aborted");
-  }
-  return F("unknown");
-}
-
-uint32_t GuitarHeroApp::addSignedUs(uint32_t timestamp, int32_t offset) {
-  return timestamp + offset;
-}
-
-int32_t GuitarHeroApp::signedUsDelta(uint32_t timestamp,
-                                     uint32_t reference) {
   return static_cast<int32_t>(timestamp - reference);
 }

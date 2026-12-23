@@ -1,0 +1,48 @@
+PULSE PANEL REVIVAL - AUDIO TRACKING QUICK REFERENCE
+==================================================
+
+Watch a song
+------------
+Open the PlatformIO serial monitor at 115200 baud in Playlist (App 1) or
+Equalizer (App 2). Normal playback reports these values automatically.
+
+EQ_TEMPO       Estimated BPM, confidence, timing source and step duration.
+               Reports every 5 seconds and when tempo lock changes.
+EQ_BLEND       Why the firmware chose a particular A0/A2 balance.
+EQ_MIX         Actual channel percentages at startup and after each fade.
+EQ_MIX_LOCKED  Final mix after 15 seconds of playback. BPM can still change.
+
+Tempo tracking covers 60-180 BPM. BPM 0 means no reliable lock. The meter
+then uses 62.5 ms steps. A regular pattern can register at half or double
+the perceived tempo.
+
+Use audio in a new visual
+-------------------------
+Both music modes analyze A0 (bass) and A2 (wideband) in 20 ms windows.
+A1 controls volume. Playlist keeps analyzing when the visual changes.
+Read context.audio.music only when the pointer exists and ->valid is true.
+
+Field                       Suggested use
+--------------------------  -----------------------------------------------
+level                       Overall intensity, normalized from 0 to 1
+bassLevel, widebandLevel    Drive separate effects from each input
+bassMix, mixLocked          A0 fraction and whether the mix is fixed
+bpm, confidence             Set animation speed and judge timing quality
+bassOnset, widebandOnset    Trigger accents on sharp rises in either input
+subdivision                 Pulse on a locked grid step, 8 steps per beat
+
+Onsets and subdivisions last one update. Neither identifies a downbeat.
+The live fields are defined in include/types/audio_state.h.
+
+Test the inputs
+---------------
+Press Mode once from Playlist to enter Equalizer. Single keys act immediately.
+
+t   Run the 64-second A0/A2 test using 9008.mp3 in the SD root. This test
+    overrides the volume slider at -6 dB. Check speaker level first.
+c   Cancel the test.
+e   Run the older A0 frequency-band test with trace output.
+
+Send a0 diag status followed by Enter to check progress. See
+A0_A2_DIAGNOSTIC.md for CSV interpretation. For detailed EQ_LEVEL logs
+during music, set logVerbose in include/config/eq_blend_config.h and rebuild.

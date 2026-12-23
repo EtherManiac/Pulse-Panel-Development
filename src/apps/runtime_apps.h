@@ -65,11 +65,14 @@ class PlaylistEventApp final : public App {
   void begin(AppContext& context) override;
   void update(AppContext& context) override;
   void stop(AppContext& context) override;
+  void toggleVisualSet(AppContext& context);
+  void selectUntested(AppContext& context, uint8_t number);
+  bool untestedActive() const { return untestedVisuals_; }
 
  private:
   static constexpr uint32_t patternDurationMs = 18000;
   static constexpr uint8_t maximumVisualWeight = 20;
-  static constexpr uint8_t legacyIndex = newMusicPatternCount;
+  static constexpr uint8_t legacyIndex = firstUntestedPattern;
   static constexpr uint8_t equalizerIndex = legacyIndex + 1;
   static constexpr uint8_t playlistVisualCount = equalizerIndex + 1;
 
@@ -82,6 +85,8 @@ class PlaylistEventApp final : public App {
   ShuffledTrackPlayer tracks_;
   OverlayEventPattern overlayEvents_;
   OverlayEventPatternSelector overlaySelector_;
+  bool firstEntry_ = true;
+  bool untestedVisuals_ = false;
   uint8_t visualPatternIndex_ = 0;
   uint8_t visualPickWeights_[playlistVisualCount] = {};
   uint32_t visualPatternStartedMs_ = 0;
@@ -179,9 +184,6 @@ class GuitarHeroApp final : public App {
   static constexpr uint32_t targetRowDelayMs = 1000;
   static constexpr uint32_t targetLightStepMs = 75;
   static constexpr uint32_t targetRowSequenceMs = 375;
-  // Calibration remains implemented for later development, but its hidden
-  // entry gesture is intentionally disconnected from normal App 4 gameplay.
-  static constexpr bool calibrationEntryEnabled = false;
   static constexpr uint8_t songCount = 2;
   static constexpr uint8_t maxStarPowerPhrases = 19;
   static constexpr uint32_t menuPreviewDelayMs = 350;
@@ -195,17 +197,6 @@ class GuitarHeroApp final : public App {
   static constexpr uint16_t starPowerHitHealthGain = 30;
   static constexpr uint16_t missHealthLoss = 40;
   static constexpr uint16_t extraPressHealthLoss = 10;
-  static constexpr uint32_t calibrationCodeWindowMs = 1500;
-  static constexpr uint16_t calibrationExpectedClickCount = 108;
-  static constexpr uint8_t calibrationCountInClickCount = 8;
-  static constexpr uint32_t calibrationFirstClickMs = 2000;
-  static constexpr uint32_t calibrationClickIntervalMs = 600;
-  static constexpr uint32_t calibrationExpectedDurationMs = 67000;
-  static constexpr uint32_t calibrationPlaybackTimeoutMs = 75000;
-  static constexpr uint32_t calibrationMatchRadiusMs = 250;
-  static constexpr uint16_t calibrationMaxPresses = 512;
-  static constexpr uint8_t calibrationClockResolutionUs = 4;
-
   enum class GameState : uint8_t {
     SongMenu,
     PreviewPlaying,
@@ -239,33 +230,6 @@ class GuitarHeroApp final : public App {
     uint16_t lastChartIndex;
     uint32_t firstTimeMs;
     uint32_t lastTimeMs;
-  };
-
-  enum class CalibrationState : uint8_t {
-    Inactive,
-    WaitRelease,
-    Playing,
-    ExportMetadata,
-    ExportPressHeader,
-    ExportPressRows,
-    ExportBeatHeader,
-    ExportBeatRows,
-  };
-
-  enum class CalibrationStatus : uint8_t {
-    Complete,
-    StartFailed,
-    PlaybackFailed,
-    Timeout,
-    Aborted,
-  };
-
-  struct CalibrationPress {
-    int32_t rawElapsedUs = 0;
-    int32_t debouncedElapsedUs = 0;
-    int32_t judgeElapsedUs = 0;
-    uint8_t buttonIndex = 0;
-    bool rawAvailable = false;
   };
 
   void enterMenu(AppContext& context, bool startPreview);
@@ -305,25 +269,6 @@ class GuitarHeroApp final : public App {
   static const SongDescriptor& songAt(uint8_t index);
   static const StarPowerPhrase& phraseAt(uint8_t songIndex,
                                          uint8_t phraseIndex);
-  bool updateCalibrationEntryCode(AppContext& context);
-  void enterCalibration(AppContext& context);
-  void updateCalibration(AppContext& context);
-  void startCalibrationPlayback(AppContext& context);
-  void captureCalibrationPresses(AppContext& context);
-  void beginCalibrationExport(AppContext& context, CalibrationStatus status);
-  void prepareCalibrationMatches();
-  void exportCalibrationMetadata();
-  void exportCalibrationPressHeader();
-  void exportCalibrationPressRow(uint16_t index);
-  void exportCalibrationBeatHeader();
-  void exportCalibrationBeatRow(uint8_t clickIndex);
-  void finishCalibrationExport(AppContext& context);
-  void abortCalibrationForStop();
-  static int8_t freshButton(const AppContext& context);
-  static const __FlashStringHelper* calibrationStatusName(
-      CalibrationStatus status);
-  static uint32_t addSignedUs(uint32_t timestamp, int32_t offset);
-  static int32_t signedUsDelta(uint32_t timestamp, uint32_t reference);
   static uint32_t addSignedMs(uint32_t timestamp, int16_t offset);
   static int32_t signedTimeDelta(uint32_t timestamp, uint32_t reference);
 
@@ -363,24 +308,4 @@ class GuitarHeroApp final : public App {
   uint16_t droppedOutcomeCount_ = 0;
   bool resultsLogged_ = false;
   bool developmentMode_ = false;
-  CalibrationState calibrationState_ = CalibrationState::Inactive;
-  CalibrationStatus calibrationStatus_ = CalibrationStatus::Complete;
-  uint8_t calibrationCodeStep_ = 0;
-  uint32_t calibrationCodeDeadlineMs_ = 0;
-  uint32_t calibrationSessionId_ = 0;
-  uint32_t calibrationRequestUs_ = 0;
-  uint32_t calibrationRequestMs_ = 0;
-  uint32_t calibrationAcceptedUs_ = 0;
-  uint32_t calibrationFirstFeedUs_ = 0;
-  uint32_t calibrationPlaybackEndUs_ = 0;
-  uint32_t calibrationUncorrectedOriginUs_ = 0;
-  uint32_t calibrationNormalOriginUs_ = 0;
-  uint32_t calibrationLastPollUs_ = 0;
-  uint32_t calibrationMaxPollGapUs_ = 0;
-  uint16_t calibrationPressCount_ = 0;
-  uint16_t calibrationDroppedCount_ = 0;
-  uint16_t calibrationExportPressIndex_ = 0;
-  uint8_t calibrationExportBeatIndex_ = 0;
-  CalibrationPress calibrationPresses_[calibrationMaxPresses] = {};
-  int16_t calibrationMatchedPress_[calibrationExpectedClickCount] = {};
 };

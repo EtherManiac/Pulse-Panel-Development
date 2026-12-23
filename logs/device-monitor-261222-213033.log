@@ -1,0 +1,171 @@
+Initializing VS1053...
+VS1053 ready
+Initializing SD card...
+SD card ready
+Audio hardware ready
+Commands: t = A0/A2 9008 test, c = cancel, e = A0 EQ test + trace, x/off = stop, r = restart, gh dev on/off/status, a0 diag on/off/reset/status, a0 env trace on/off/status, a0 eq on/off/status, a0 eq trace on/off/status.
+Starting app 1/5: Playlist + Event
+Playlist visuals: Normal. Press u to toggle Untested.
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Playlist visual: 23 Warp Tunnel
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_BLEND,elapsed_ms=3013,previous=BALANCED,new=A2,A0_weight=0.25,A2_weight=0.75,A0_score=0.63,A2_score=0.78,reason=A2_STRONGER_DYNAMICS
+EQ_MIX,elapsed_ms=4218,A0=25%,A2=75%
+EQ_TEMPO,elapsed_ms=5001,bpm=0.00,confidence=0.66,source=FALLBACK,step_ms=62.50,display=0.64
+Untested: 1-12 + Enter selects, u exits. Music buttons unchanged.
+Untested 1 - Aurora Borealis
+EQ_TEMPO,elapsed_ms=10022,bpm=0.00,confidence=0.73,source=FALLBACK,step_ms=62.50,display=0.54
+EQ_BLEND,elapsed_ms=11047,previous=A2,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=1.00,A2_score=1.00,reason=COMPARABLE_DYNAMICS
+EQ_MIX,elapsed_ms=12251,A0=50%,A2=50%
+Untested 2 - Liquid Chamber
+EQ_MIX_LOCKED,elapsed_ms=15003,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=15083,bpm=0.00,confidence=0.69,source=FALLBACK,step_ms=62.50,display=0.55
+Untested 2 - Liquid Chamber
+EQ_TEMPO,elapsed_ms=15765,bpm=120.20,confidence=0.86,source=A0,step_ms=62.40,display=0.69
+Untested 2 - Liquid Chamber
+Untested 2 - Liquid Chamber
+EQ_TEMPO,elapsed_ms=19762,bpm=0.00,confidence=0.59,source=FALLBACK,step_ms=62.50,display=0.64
+Untested 2 - Liquid Chamber
+Untested 3 - Beat Reactor
+EQ_TEMPO,elapsed_ms=24763,bpm=0.00,confidence=0.59,source=FALLBACK,step_ms=62.50,display=0.68
+EQ_TEMPO,elapsed_ms=25687,bpm=120.43,confidence=0.74,source=A0,step_ms=62.28,display=0.48
+EQ_TEMPO,elapsed_ms=30706,bpm=120.81,confidence=0.82,source=A0,step_ms=62.08,display=0.66
+EQ_TEMPO,elapsed_ms=35706,bpm=120.82,confidence=0.90,source=A0,step_ms=62.07,display=0.69
+EQ_TEMPO,elapsed_ms=40709,bpm=120.62,confidence=0.87,source=A0,step_ms=62.18,display=0.75
+EQ_TEMPO,elapsed_ms=42677,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.68
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=5020,bpm=0.00,confidence=0.42,source=FALLBACK,step_ms=62.50,display=0.68
+EQ_TEMPO,elapsed_ms=10022,bpm=0.00,confidence=0.47,source=FALLBACK,step_ms=62.50,display=0.65
+EQ_TEMPO,elapsed_ms=11749,bpm=168.57,confidence=0.73,source=A0,step_ms=44.49,display=0.62
+EQ_TEMPO,elapsed_ms=12011,bpm=0.00,confidence=0.57,source=FALLBACK,step_ms=62.50,display=0.53
+EQ_MIX_LOCKED,elapsed_ms=15003,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=17013,bpm=0.00,confidence=0.44,source=FALLBACK,step_ms=62.50,display=0.65
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=5000,bpm=0.00,confidence=0.57,source=FALLBACK,step_ms=62.50,display=0.76
+EQ_TEMPO,elapsed_ms=10002,bpm=0.00,confidence=0.61,source=FALLBACK,step_ms=62.50,display=0.60
+EQ_MIX_LOCKED,elapsed_ms=15001,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=15082,bpm=0.00,confidence=0.60,source=FALLBACK,step_ms=62.50,display=0.52
+EQ_TEMPO,elapsed_ms=17391,bpm=115.55,confidence=0.73,source=A0,step_ms=64.91,display=0.54
+EQ_TEMPO,elapsed_ms=22391,bpm=115.10,confidence=0.71,source=A0,step_ms=65.16,display=0.56
+EQ_TEMPO,elapsed_ms=23715,bpm=0.00,confidence=0.44,source=FALLBACK,step_ms=62.50,display=0.69
+EQ_TEMPO,elapsed_ms=28735,bpm=0.00,confidence=0.61,source=FALLBACK,step_ms=62.50,display=0.55
+Untested 3 - Beat Reactor
+Untested 4 - Dual Currents
+EQ_TEMPO,elapsed_ms=33717,bpm=0.00,confidence=0.45,source=FALLBACK,step_ms=62.50,display=0.64
+EQ_TEMPO,elapsed_ms=38215,bpm=114.90,confidence=0.85,source=A0,step_ms=65.27,display=0.61
+EQ_TEMPO,elapsed_ms=43217,bpm=114.84,confidence=0.79,source=A0,step_ms=65.31,display=0.62
+Untested 5 - Pressure Chamber
+EQ_TEMPO,elapsed_ms=48217,bpm=115.39,confidence=0.83,source=A2,step_ms=65.00,display=0.67
+EQ_TEMPO,elapsed_ms=48558,bpm=0.00,confidence=0.61,source=FALLBACK,step_ms=62.50,display=0.52
+EQ_TEMPO,elapsed_ms=53559,bpm=0.00,confidence=0.66,source=FALLBACK,step_ms=62.50,display=0.59
+EQ_TEMPO,elapsed_ms=54382,bpm=115.55,confidence=0.79,source=A2,step_ms=64.91,display=0.62
+EQ_TEMPO,elapsed_ms=56209,bpm=0.00,confidence=0.62,source=FALLBACK,step_ms=62.50,display=0.56
+EQ_TEMPO,elapsed_ms=61212,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.67
+EQ_TEMPO,elapsed_ms=64264,bpm=114.95,confidence=0.84,source=A0,step_ms=65.25,display=0.63
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=5000,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.54
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=1869,bpm=180.00,confidence=0.93,source=A2,step_ms=41.67,display=0.53
+Untested 6 - Iridescent Liquid
+EQ_TEMPO,elapsed_ms=3257,bpm=0.00,confidence=0.53,source=FALLBACK,step_ms=62.50,display=0.64
+Untested 7 - Chemical Reaction
+Untested 8 - Shifting Dunes
+Untested 9 - Bioluminescent Growth
+EQ_TEMPO,elapsed_ms=8257,bpm=0.00,confidence=0.53,source=FALLBACK,step_ms=62.50,display=0.72
+Untested 10 - Crystal Growth
+Untested 11 - Atmospheric Storm
+EQ_TEMPO,elapsed_ms=13260,bpm=0.00,confidence=0.75,source=FALLBACK,step_ms=62.50,display=0.78
+Untested 12 - Spectral Refraction
+EQ_MIX_LOCKED,elapsed_ms=15009,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=18262,bpm=0.00,confidence=0.70,source=FALLBACK,step_ms=62.50,display=0.33
+EQ_TEMPO,elapsed_ms=23265,bpm=0.00,confidence=0.48,source=FALLBACK,step_ms=62.50,display=0.68
+EQ_TEMPO,elapsed_ms=28268,bpm=0.00,confidence=0.60,source=FALLBACK,step_ms=62.50,display=0.66
+EQ_TEMPO,elapsed_ms=33087,bpm=92.21,confidence=0.74,source=A0,step_ms=81.33,display=0.63
+EQ_TEMPO,elapsed_ms=33810,bpm=0.00,confidence=0.65,source=FALLBACK,step_ms=62.50,display=0.63
+Untested 5 - Pressure Chamber
+EQ_TEMPO,elapsed_ms=38792,bpm=0.00,confidence=0.74,source=FALLBACK,step_ms=62.50,display=0.59
+Untested 1 - Aurora Borealis
+EQ_TEMPO,elapsed_ms=43793,bpm=0.00,confidence=0.49,source=FALLBACK,step_ms=62.50,display=0.29
+EQ_TEMPO,elapsed_ms=48794,bpm=0.00,confidence=0.42,source=FALLBACK,step_ms=62.50,display=0.41
+EQ_TEMPO,elapsed_ms=53795,bpm=0.00,confidence=0.70,source=FALLBACK,step_ms=62.50,display=0.74
+EQ_TEMPO,elapsed_ms=58796,bpm=0.00,confidence=0.59,source=FALLBACK,step_ms=62.50,display=0.36
+EQ_TEMPO,elapsed_ms=63796,bpm=0.00,confidence=0.44,source=FALLBACK,step_ms=62.50,display=0.61
+EQ_TEMPO,elapsed_ms=68818,bpm=0.00,confidence=0.66,source=FALLBACK,step_ms=62.50,display=0.36
+EQ_TEMPO,elapsed_ms=73799,bpm=0.00,confidence=0.65,source=FALLBACK,step_ms=62.50,display=0.58
+EQ_TEMPO,elapsed_ms=78799,bpm=0.00,confidence=0.29,source=FALLBACK,step_ms=62.50,display=0.67
+EQ_TEMPO,elapsed_ms=83801,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.36
+EQ_TEMPO,elapsed_ms=88801,bpm=0.00,confidence=0.43,source=FALLBACK,step_ms=62.50,display=0.74
+EQ_TEMPO,elapsed_ms=93803,bpm=0.00,confidence=0.50,source=FALLBACK,step_ms=62.50,display=0.48
+EQ_TEMPO,elapsed_ms=98823,bpm=0.00,confidence=0.45,source=FALLBACK,step_ms=62.50,display=0.51
+EQ_TEMPO,elapsed_ms=103805,bpm=0.00,confidence=0.51,source=FALLBACK,step_ms=62.50,display=0.63
+EQ_TEMPO,elapsed_ms=108825,bpm=0.00,confidence=0.53,source=FALLBACK,step_ms=62.50,display=0.67
+EQ_TEMPO,elapsed_ms=113808,bpm=0.00,confidence=0.61,source=FALLBACK,step_ms=62.50,display=0.60
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_BLEND,elapsed_ms=5021,previous=BALANCED,new=A2,A0_weight=0.25,A2_weight=0.75,A0_score=0.68,A2_score=0.90,reason=A2_STRONGER_DYNAMICS
+EQ_TEMPO,elapsed_ms=5322,bpm=0.00,confidence=0.47,source=FALLBACK,step_ms=62.50,display=0.52
+EQ_MIX,elapsed_ms=6226,A0=25%,A2=75%
+EQ_TEMPO,elapsed_ms=10001,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.70
+Untested 3 - Beat Reactor
+EQ_MIX_LOCKED,elapsed_ms=15003,A0=25%,A2=75%
+EQ_TEMPO,elapsed_ms=15084,bpm=0.00,confidence=0.54,source=FALLBACK,step_ms=62.50,display=0.73
+EQ_TEMPO,elapsed_ms=20005,bpm=0.00,confidence=0.76,source=FALLBACK,step_ms=62.50,display=0.50
+EQ_TEMPO,elapsed_ms=25006,bpm=0.00,confidence=0.54,source=FALLBACK,step_ms=62.50,display=0.55
+EQ_TEMPO,elapsed_ms=26914,bpm=124.51,confidence=0.92,source=A2,step_ms=60.24,display=0.56
+EQ_TEMPO,elapsed_ms=28902,bpm=0.00,confidence=0.65,source=FALLBACK,step_ms=62.50,display=0.65
+EQ_TEMPO,elapsed_ms=33903,bpm=0.00,confidence=0.78,source=FALLBACK,step_ms=62.50,display=0.56
+EQ_TEMPO,elapsed_ms=38883,bpm=0.00,confidence=0.48,source=FALLBACK,step_ms=62.50,display=0.54
+EQ_TEMPO,elapsed_ms=43883,bpm=0.00,confidence=0.41,source=FALLBACK,step_ms=62.50,display=0.62
+EQ_TEMPO,elapsed_ms=48884,bpm=0.00,confidence=0.46,source=FALLBACK,step_ms=62.50,display=0.61
+EQ_TEMPO,elapsed_ms=51535,bpm=124.47,confidence=0.75,source=A0,step_ms=60.25,display=0.59
+EQ_TEMPO,elapsed_ms=55390,bpm=0.00,confidence=0.63,source=FALLBACK,step_ms=62.50,display=0.65
+A0_ACQ_STOP
+Switching to app 2/5: Equalizer + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+EQ_BLEND,elapsed_ms=0,previous=A2,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_BLEND,elapsed_ms=3010,previous=BALANCED,new=A2,A0_weight=0.25,A2_weight=0.75,A0_score=0.35,A2_score=0.49,reason=A2_STRONGER_DYNAMICS
+EQ_MIX,elapsed_ms=4217,A0=25%,A2=75%
+EQ_TEMPO,elapsed_ms=5000,bpm=0.00,confidence=0.36,source=FALLBACK,step_ms=62.50,display=0.73
+EQ_BLEND,elapsed_ms=8038,previous=A2,new=A0,A0_weight=0.75,A2_weight=0.25,A0_score=0.84,A2_score=0.68,reason=A0_STRONGER_DYNAMICS
+EQ_MIX,elapsed_ms=9241,A0=75%,A2=25%
+EQ_TEMPO,elapsed_ms=9945,bpm=128.23,confidence=0.79,source=A0,step_ms=58.49,display=0.61
+EQ_BLEND,elapsed_ms=11050,previous=A0,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.78,A2_score=0.83,reason=COMPARABLE_DYNAMICS
+EQ_TEMPO,elapsed_ms=11411,bpm=0.00,confidence=0.59,source=FALLBACK,step_ms=62.50,display=0.57
+EQ_MIX,elapsed_ms=12253,A0=50%,A2=50%
+EQ_MIX_LOCKED,elapsed_ms=15008,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=16413,bpm=0.00,confidence=0.66,source=FALLBACK,step_ms=62.50,display=0.59
+EQ_TEMPO,elapsed_ms=18841,bpm=128.42,confidence=0.80,source=A2,step_ms=58.40,display=0.62
+EQ_TEMPO,elapsed_ms=20751,bpm=0.00,confidence=0.38,source=FALLBACK,step_ms=62.50,display=0.69
+EQ_TEMPO,elapsed_ms=23284,bpm=128.41,confidence=0.97,source=A0,step_ms=58.41,display=0.56
+EQ_TEMPO,elapsed_ms=28294,bpm=128.24,confidence=0.98,source=A0,step_ms=58.49,display=0.57
+EQ_TEMPO,elapsed_ms=33159,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.50
+EQ_TEMPO,elapsed_ms=38164,bpm=0.00,confidence=0.82,source=FALLBACK,step_ms=62.50,display=0.60
+EQ_TEMPO,elapsed_ms=38305,bpm=128.03,confidence=0.98,source=A0,step_ms=58.58,display=0.55
+EQ_TEMPO,elapsed_ms=43269,bpm=127.93,confidence=0.98,source=A0,step_ms=58.62,display=0.52
+EQ_TEMPO,elapsed_ms=48276,bpm=128.17,confidence=0.98,source=A0,step_ms=58.52,display=0.66
+EQ_TEMPO,elapsed_ms=50967,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.55
+EQ_TEMPO,elapsed_ms=55764,bpm=130.72,confidence=0.76,source=A2,step_ms=57.38,display=0.58
+EQ_TEMPO,elapsed_ms=58663,bpm=0.00,confidence=0.33,source=FALLBACK,step_ms=62.50,display=0.69
+EQ_TEMPO,elapsed_ms=62823,bpm=128.06,confidence=0.76,source=A2,step_ms=58.57,display=0.59
+EQ_TEMPO,elapsed_ms=65675,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.68
+EQ_TEMPO,elapsed_ms=68208,bpm=127.93,confidence=0.98,source=A0,step_ms=58.62,display=0.58
+EQ_TEMPO,elapsed_ms=73212,bpm=127.92,confidence=0.98,source=A0,step_ms=58.63,display=0.58
+EQ_TEMPO,elapsed_ms=78233,bpm=128.53,confidence=0.98,source=A0,step_ms=58.35,display=0.37
+EQ_TEMPO,elapsed_ms=78535,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.54
+EQ_TEMPO,elapsed_ms=83176,bpm=127.99,confidence=0.95,source=A0,step_ms=58.60,display=0.59
+EQ_TEMPO,elapsed_ms=87892,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.46
+EQ_TEMPO,elapsed_ms=92896,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.65
+EQ_TEMPO,elapsed_ms=97899,bpm=0.00,confidence=0.00,source=FALLBACK,step_ms=62.50,display=0.35
+EQ_TEMPO,elapsed_ms=102902,bpm=0.00,confidence=0.70,source=FALLBACK,step_ms=62.50,display=0.78
+EQ_TEMPO,elapsed_ms=107906,bpm=0.00,confidence=0.57,source=FALLBACK,step_ms=62.50,display=0.75
+EQ_TEMPO,elapsed_ms=112909,bpm=0.00,confidence=0.47,source=FALLBACK,step_ms=62.50,display=0.60
+EQ_TEMPO,elapsed_ms=117911,bpm=0.00,confidence=0.35,source=FALLBACK,step_ms=62.50,display=0.66
+EQ_TEMPO,elapsed_ms=122917,bpm=0.00,confidence=0.32,source=FALLBACK,step_ms=62.50,display=0.68

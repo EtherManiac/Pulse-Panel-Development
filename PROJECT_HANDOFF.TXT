@@ -109,7 +109,6 @@ Important assignments:
   9004  App 4 entry cue
   9005  Event Only fireworks
   9006  Simon entry audio metadata allocation
-  9007  Hidden Guitar Hero calibration metronome
   9999  Hardware audio test
 
 Guitar Hero allocations include 8500-8503 result cues, 8600-8601 previews,
@@ -157,10 +156,10 @@ PLAYLIST ARCHITECTURE
 App 1 uses NewMusicPattern from:
   src/apps/pattern_preview/new_music_patterns.*
 
-The current catalogue contains 20 developed visual patterns, including the
-spatial and music-pattern work. Legacy Bar Mix and Equalizer bring the total
-to 22. Each visual runs for 18 seconds. Pattern selection uses weighted history:
-recently selected patterns become less likely, while skipped patterns regain
+The catalogue contains 31 visual patterns. The 11 recent additions live in
+src/apps/pattern_preview/playlist_visuals.cpp. Legacy Bar Mix and Equalizer
+bring the total to 33. The u test set is empty. Each visual runs for 18
+seconds. Recently selected patterns become less likely as skipped patterns gain
 weight. Pattern-specific colors/speeds may be rerolled when a pattern is
 selected again. Fire keeps its established flame palette rather than applying
 unrelated palette randomization.
@@ -195,9 +194,7 @@ three-LED targets, startup timing preserved from the legacy animation, wider
 hit timing than the original, and a release tolerance approximately twice the
 hit window.
 
-Calibration code remains in the source for future work but normal calibration
-entry is disabled. Guitar Hero development mode can be controlled through the
-serial monitor:
+Control Guitar Hero development mode through the serial monitor.
   gh dev on
   gh dev off
   gh dev status

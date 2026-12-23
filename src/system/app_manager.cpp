@@ -49,6 +49,16 @@ void AppManager::begin() {
   // The sample interface yields when DREQ is low. A missing file or a
   // stalled decoder cannot hold the startup loop waiting for a buffer.
   audio_.prepareSample(bootCue_, AudioConfig::pulseIgnitionTrack);
+  if (bootCue_.file) {
+    // A1 is inactive during boot. Reduce the VS1053's startup attenuation
+    // by two half-dB steps per dB before the first sample reaches the codec.
+    constexpr int boost = 2 * AudioConfig::pulseIgnitionBoostDb;
+    static_assert(boost <= AudioConfig::startupVolumeLeft &&
+                  boost <= AudioConfig::startupVolumeRight,
+                  "Pulse Ignition boost exceeds startup attenuation");
+    audio_.setVolume(AudioConfig::startupVolumeLeft - boost,
+                     AudioConfig::startupVolumeRight - boost);
+  }
   transitionStartedMs_ = millis();
   audio_.playSample(bootCue_);
   // Capture an immediate start here, before serial setup and the first loop.
@@ -90,7 +100,7 @@ void AppManager::updateBoot(uint32_t nowMs) {
       Serial.println(F("Pulse Ignition: 9009.mp3 playback timeout"));
       audio_.stop();
     }
-    if (bootCue_.file) bootCue_.file.close();
+    finishBootCue();
     // Start the full silent interval only after black is latched and the
     // boot player has finished. No entry cue is played on this path.
     transitionStartedMs_ = millis();
@@ -106,6 +116,12 @@ void AppManager::updateBoot(uint32_t nowMs) {
   Serial.print(F("Starting app 1/5: "));
   Serial.println(apps_[activeIndex_].name);
   apps_[activeIndex_].app->begin(context_);
+}
+
+void AppManager::finishBootCue() {
+  if (!bootCue_.file) return;
+  bootCue_.file.close();
+  audio_.setVolume(AudioConfig::startupVolumeLeft, AudioConfig::startupVolumeRight);
 }
 
 void AppManager::finishBootFade() {
@@ -180,7 +196,7 @@ void AppManager::update(uint32_t nowMs) {
 void AppManager::stop() {
   if (!booting() && !transitionPlaying_) apps_[activeIndex_].app->stop(context_);
   audio_.stop();
-  if (bootCue_.file) bootCue_.file.close();
+  finishBootCue();
   finishBootFade();
   bootPhase_ = BootPhase::Done;
   transitionPlaying_ = false;
@@ -189,6 +205,23 @@ void AppManager::stop() {
 
 void AppManager::setGuitarHeroDevelopmentMode(bool enabled) {
   guitarHero_.setDevelopmentMode(enabled);
+}
+
+bool AppManager::untestedPlaylistActive() const {
+  return !booting() && !transitionPlaying_ &&
+         apps_[activeIndex_].app == &playlistEvent_ && playlistEvent_.untestedActive();
+}
+
+void AppManager::selectPlaylistVisual(uint8_t number) {
+  if (untestedPlaylistActive()) playlistEvent_.selectUntested(context_, number);
+}
+
+void AppManager::togglePlaylistVisualSet() {
+  if (booting() || transitionPlaying_ || apps_[activeIndex_].app != &playlistEvent_) {
+    Serial.println(F("Press u while Playlist (App 1) is active."));
+    return;
+  }
+  playlistEvent_.toggleVisualSet(context_);
 }
 
 void AppManager::handleA0DiagnosticsCommand(A0DiagnosticsCommand command) {
@@ -215,10 +248,6 @@ void AppManager::updateButtonLeds() {
   if (activeIndex_ == 4) return;
   if (activeIndex_ == 3) {
     guitarHero_.updateButtonLeds(context_);
-    return;
-  }
-  if (buttonLeds_.suppressed()) {
-    buttonLeds_.clear();
     return;
   }
   for (uint8_t index = 0; index < ButtonInputs::buttonCount; ++index) {

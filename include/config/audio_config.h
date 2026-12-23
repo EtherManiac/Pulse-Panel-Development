@@ -6,9 +6,10 @@ namespace AudioConfig {
 // 40% of the signal amplitude produced by the previous value of 20 (-10 dB).
 constexpr uint8_t startupVolumeLeft = 36;
 constexpr uint8_t startupVolumeRight = 36;
-// The VS1053 volume setting is attenuation in 0.5 dB steps. The A1 slider
-// maps from quiet (-40 dB) at 0 V to maximum output at 5 V.
-constexpr uint16_t volumeSliderAdcMax = 1023;
+// A1 measured 9-631 in 10-bit counts. Clamp inside the observed endpoint
+// jitter so both stops reliably reach -40 dB and 0 dB (0.5 dB per step).
+constexpr uint16_t volumeSliderAdcMin = 12;
+constexpr uint16_t volumeSliderAdcMax = 612;
 constexpr uint8_t volumeSliderMinAttenuation = 80;
 constexpr uint8_t volumeSliderMaxAttenuation = 0;
 // SD-card filename policy:
@@ -23,8 +24,7 @@ constexpr uint16_t systemTrackLast = 9999;
 
 // Guitar Hero startup cue played while the five lights appear.
 constexpr char guitarHeroIntroTrack[] = "9000.mp3";
-// App 4 full-song allocations. 0016.mp3 remains available on the SD card;
-// the user copies it to 8700.mp3 for the migrated App 4 catalog.
+// Dedicated Guitar Hero songs sit outside the shuffled user tracks.
 constexpr char guitarHeroTakeMeOutTrack[] = "8700.mp3";
 constexpr char guitarHeroFreeBirdTrack[] = "8701.mp3";
 constexpr char guitarHeroConfirmTrack[] = "8500.mp3";
@@ -66,12 +66,10 @@ constexpr int8_t thunderstormVolumeBoostDb = 6;
 constexpr int8_t thunderstormVolumeOffsetUnits = -12;
 constexpr uint16_t simonSaysEntryTrackId = 9006;
 constexpr uint16_t simonSaysLifeLostTrackId = 8003;
-// Hidden App 4 calibration metronome. The corresponding 9007.mp3 must be
-// supplied on the SD card; it is never part of the normal music shuffle.
-constexpr uint16_t guitarHeroCalibrationTrackId = 9007;
 constexpr char bandDiagnosticTrack[] = "9008.mp3";
 constexpr uint8_t bandDiagnosticAttenuation = 12;  // VS1053 half-dB steps
 constexpr char pulseIgnitionTrack[] = "9009.mp3";  // Power-on/reset only.
+constexpr uint8_t pulseIgnitionBoostDb = 8;
 // 9001-9004 are the menu/page transition sounds, one per app.
 constexpr char equalizerModeCue[] = "9001.mp3";
 constexpr char playlistModeCue[] = "9002.mp3";

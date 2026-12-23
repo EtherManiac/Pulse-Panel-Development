@@ -4,7 +4,7 @@
 
 #include "patterns/guitar_hero_chart_types.h"
 // App 4: Easy PART GUITAR chart, adapted to five panel lanes.
-// hitTimeMs is relative to decoded 0016.mp3 sample zero; holdMs=0 is a tap.
+// hitTimeMs is relative to decoded 8700.mp3 sample zero; holdMs=0 is a tap.
 // No extra onsets or chords; lane remapping is intentional.
 namespace TakeMeOutEasy5Lane {
 using Note = GuitarHeroChartNote;

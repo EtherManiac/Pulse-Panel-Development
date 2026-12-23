@@ -24,13 +24,51 @@ void SerialStopMonitor::begin(Stream& serial) {
   serial_->println(F("Commands: t = A0/A2 9008 test, c = cancel, e = A0 EQ test + trace, x/off = stop, r = restart, gh dev on/off/status, a0 diag on/off/reset/status, a0 env trace on/off/status, a0 eq on/off/status, a0 eq trace on/off/status."));
 }
 
-bool SerialStopMonitor::update() {
+bool SerialStopMonitor::update(bool untestedPlaylist) {
+  if (!untestedPlaylist) numberLength_ = 0;
   if (serial_ == nullptr) return false;
 
   static constexpr char offCommand[] = "off";
   while (serial_->available() > 0) {
     const char received = static_cast<char>(serial_->read());
     const char lower = static_cast<char>(tolower(static_cast<unsigned char>(received)));
+
+    // A numeric line belongs to the test catalogue until its terminator.
+    // Discard malformed lines as a unit, including any embedded shortcuts.
+    if (untestedPlaylist && !commandLength_ && !stopped_) {
+      const bool end = lower == '\r' || lower == '\n';
+      if (end && !numberLength_) {
+        offMatchLength_ = 0;
+        continue;
+      }
+      // Keep lone keys immediate, but don't execute the first character of
+      // a pasted word such as "unknown" or "reset" as a shortcut.
+      const int next = serial_->available() ? serial_->peek() : -1;
+      const bool single = lower && strchr("texrcu", lower) &&
+                          (next < 0 || next == '\r' || next == '\n');
+      const bool command = single || lower == 'a' || lower == 'g' ||
+                           lower == 'o' || (offMatchLength_ && lower == 'f');
+      if (numberLength_ || !command) {
+        if (offMatchLength_) numberLength_ = 3;
+        offMatchLength_ = 0;
+        if (end) {
+          const bool valid = numberLength_ <= 2 && number_ >= 1;
+          numberLength_ = 0;
+          if (valid) {
+            playlistSelection_ = number_;
+            break;  // Dispatch before reading the next buffered command.
+          }
+          serial_->println(F("Enter a visual number from the test set."));
+        } else if (numberLength_ >= 2 || lower < '0' || lower > '9' ||
+                   (!numberLength_ && lower == '0')) {
+          numberLength_ = 3;  // Invalid until CR/LF, even on very long lines.
+        } else {
+          number_ = (numberLength_ ? 10 * number_ : 0) + lower - '0';
+          ++numberLength_;
+        }
+        continue;
+      }
+    }
 
     // Single-key shortcut for the paired diagnostic test. It starts on
     // the keypress, so a serial monitor does not require an additional Enter.
@@ -70,6 +108,13 @@ bool SerialStopMonitor::update() {
     }
     if (stopped_) continue;
 
+    // Handle this after the line parser so the 'u' in "status" stays in it.
+    if (lower == 'u') {
+      playlistVisualTogglePending_ = true;
+      offMatchLength_ = 0;
+      break;  // The next byte may belong to a different section.
+    }
+
     if (lower == 'x') {
       stopped_ = true;
       break;
@@ -93,6 +138,18 @@ bool SerialStopMonitor::update() {
 }
 
 bool SerialStopMonitor::isStopped() const { return stopped_; }
+
+uint8_t SerialStopMonitor::takePlaylistSelection() {
+  const uint8_t selected = playlistSelection_;
+  playlistSelection_ = 0;
+  return selected;
+}
+
+bool SerialStopMonitor::takePlaylistVisualToggle() {
+  const bool pending = playlistVisualTogglePending_;
+  playlistVisualTogglePending_ = false;
+  return pending;
+}
 
 bool SerialStopMonitor::takeGuitarHeroDevelopmentModeChange(bool& enabled) {
   if (!guitarHeroDevelopmentModeChanged_) return false;

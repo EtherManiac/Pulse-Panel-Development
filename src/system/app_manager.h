@@ -21,6 +21,9 @@ class AppManager {
   void update(uint32_t nowMs);
   void stop();
   void setGuitarHeroDevelopmentMode(bool enabled);
+  void togglePlaylistVisualSet();
+  bool untestedPlaylistActive() const;
+  void selectPlaylistVisual(uint8_t number);
   void handleA0DiagnosticsCommand(A0DiagnosticsCommand command);
   bool diagnosticVolumeOverrideActive() const;
   bool waitingForMusicStart() const;
@@ -35,6 +38,7 @@ class AppManager {
   enum class BootPhase : uint8_t { Priming, Ignition, Tail, Dark, Fade, Done };
   bool booting() const { return bootPhase_ < BootPhase::Fade; }
   void updateBoot(uint32_t nowMs);
+  void finishBootCue();
   void finishBootFade();
   void startTransition(uint32_t nowMs, uint8_t targetIndex);
   void activatePending(uint32_t nowMs);

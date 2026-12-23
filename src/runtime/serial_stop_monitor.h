@@ -25,13 +25,15 @@ class SerialStopMonitor {
   void begin(Stream& serial = Serial);
   // Returns true exactly once, when a stop command is first recognized. This
   // continues polling while stopped so the restart command remains available.
-  bool update();
+  bool update(bool untestedPlaylist = false);
   bool isStopped() const;
   // Returns true once when a Guitar Hero development-mode command changes the
   // requested setting. The setting persists until explicitly changed or the
   // board is reset.
   bool takeGuitarHeroDevelopmentModeChange(bool& enabled);
   bool takeA0DiagnosticsCommand(A0DiagnosticsCommand& command);
+  bool takePlaylistVisualToggle();
+  uint8_t takePlaylistSelection();
 
  private:
   void processCommand();
@@ -44,6 +46,10 @@ class SerialStopMonitor {
   bool guitarHeroDevelopmentModeChanged_ = false;
   A0DiagnosticsCommand a0DiagnosticsCommand_ = A0DiagnosticsCommand::Status;
   bool a0DiagnosticsCommandPending_ = false;
+  bool playlistVisualTogglePending_ = false;
+  uint8_t playlistSelection_ = 0;
+  uint8_t numberLength_ = 0;
+  uint8_t number_ = 0;
   char commandBuffer_[32] = {};
   uint8_t commandLength_ = 0;
 };

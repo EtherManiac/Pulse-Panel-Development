@@ -17,7 +17,6 @@ Current assignments:
 9002.mp3  App 2 entry sound
 9003.mp3  App 3 entry sound
 9004.mp3  Guitar Hero/App 4 entry sound
-9007.mp3  Hidden App 4 Guitar Hero timing-calibration metronome
 9999.mp3  Hardware audio test
 
 !README.TXT is informational and is ignored by the firmware.

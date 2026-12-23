@@ -10,7 +10,7 @@ void setup() {
   stopMonitor.begin();
 }
 void loop() {
-  if (stopMonitor.update()) systemRunner.stop();
+  if (stopMonitor.update(systemRunner.untestedPlaylistActive())) systemRunner.stop();
   bool guitarHeroDevelopmentMode = false;
   if (stopMonitor.takeGuitarHeroDevelopmentModeChange(
           guitarHeroDevelopmentMode)) {
@@ -21,5 +21,11 @@ void loop() {
     systemRunner.handleA0DiagnosticsCommand(a0DiagnosticsCommand);
   }
   if (stopMonitor.isStopped()) return;
+  if (stopMonitor.takePlaylistVisualToggle()) {
+    systemRunner.togglePlaylistVisualSet();
+  }
+  if (const uint8_t number = stopMonitor.takePlaylistSelection()) {
+    systemRunner.selectPlaylistVisual(number);
+  }
   systemRunner.update();
 }
