@@ -13,6 +13,7 @@
 #include "patterns/cosmic_events.h"
 #include "patterns/everlong_easy_5lane_chart.h"
 #include "patterns/free_bird_easy_5lane_chart.h"
+#include "patterns/misery_business_easy_5lane_chart.h"
 
 namespace {
 constexpr CRGB buttonColors[] = {
@@ -27,6 +28,7 @@ constexpr CRGB guitarHeroMenuColors[] = {
     CRGB(20, 110, 255),  // Take Me Out
     CRGB(255, 70, 0),    // Free Bird
     CRGB(0, 230, 80),    // Everlong
+    CRGB(255, 0, 135),   // Misery Business
 };
 
 void stopCommon(AppContext& context) {
@@ -917,7 +919,14 @@ const GuitarHeroApp::SongDescriptor& GuitarHeroApp::songAt(uint8_t index) {
        AudioConfig::guitarHeroEverlongPreviewTrack, 8702, 8602,
        EverlongEasy5Lane::kAudioDurationMs, EverlongEasy5Lane::kLastReleaseMs,
        static_cast<uint16_t>(EverlongEasy5Lane::kNoteCount),
-       EverlongEasy5Lane::kNotes, EverlongEasy5Lane::kPhraseCount},
+       EverlongEasy5Lane::kNotes, EverlongEasy5Lane::kPhraseCount,
+       {GuitarHeroTiming::scaleDenominator, GuitarHeroTiming::everlongDelayMs}},
+      {"Misery Business", "Paramore", AudioConfig::guitarHeroMiseryBusinessTrack,
+       AudioConfig::guitarHeroMiseryBusinessPreviewTrack, 8703, 8603,
+       MiseryBusinessEasy5Lane::kAudioDurationMs,
+       MiseryBusinessEasy5Lane::kLastReleaseMs,
+       static_cast<uint16_t>(MiseryBusinessEasy5Lane::kNoteCount),
+       MiseryBusinessEasy5Lane::kNotes, MiseryBusinessEasy5Lane::kPhraseCount},
   };
   return catalog[index < songCount ? index : 0];
 }
@@ -974,6 +983,27 @@ const GuitarHeroApp::StarPowerPhrase& GuitarHeroApp::phraseAt(
   static_assert(sizeof(everlongPhrases) / sizeof(everlongPhrases[0]) ==
                     EverlongEasy5Lane::kPhraseCount,
                 "Check Everlong Star Power phrase count");
+  // MiseryBusiness_StarPower.csv indexes button rows, including both
+  // members of each chord. Marker end times are exclusive.
+  static const StarPowerPhrase miseryBusinessPhrases[] = {
+      {8, 11, 6582, 8879},
+      {25, 28, 18197, 20494},
+      {48, 52, 34323, 37401},
+      {80, 84, 53745, 56563},
+      {108, 112, 73168, 75986},
+      {138, 142, 92589, 95667},
+      {166, 167, 110624, 111360},
+      {185, 188, 131432, 134250},
+      {216, 220, 153630, 156360},
+      {252, 253, 180682, 181418},
+  };
+  static_assert(sizeof(miseryBusinessPhrases) / sizeof(miseryBusinessPhrases[0]) ==
+                    MiseryBusinessEasy5Lane::kPhraseCount,
+                "Check Misery Business Star Power phrase count");
+  if (songIndex == 3) {
+    return miseryBusinessPhrases[phraseIndex < MiseryBusinessEasy5Lane::kPhraseCount
+                                     ? phraseIndex : 0];
+  }
   if (songIndex == 2) {
     return everlongPhrases[phraseIndex < EverlongEasy5Lane::kPhraseCount
                                ? phraseIndex : 0];
@@ -1249,7 +1279,7 @@ void GuitarHeroApp::beginSongPreRoll(AppContext& context) {
   const SongDescriptor& song = songAt(selectedSong_);
   preRollStartedMs_ = context.nowMs;
   songZeroMs_ = context.nowMs + GuitarHeroStage1::preRollMs +
-                GuitarHeroTiming::chartOriginOffsetMs;
+                song.timing.effectiveOriginOffsetMs();
   audioStartFailureReported_ = false;
   gameState_ = GameState::PreRoll;
   stateStartedMs_ = context.nowMs;
@@ -1285,7 +1315,7 @@ void GuitarHeroApp::updatePreRoll(AppContext& context) {
   if (ghSync.active()) ghSync.beforePlay();
   const uint32_t commandMs = millis();
   const bool accepted = context.audio.play(song.fullTrack);
-  songZeroMs_ = commandMs + GuitarHeroTiming::chartOriginOffsetMs;
+  songZeroMs_ = commandMs + song.timing.effectiveOriginOffsetMs();
   stage1_.setChartZeroMs(songZeroMs_);
   if (ghSync.active()) {
     ghSync.afterPlay(accepted, context.audio.isPlaying(), songZeroMs_);
@@ -1318,7 +1348,7 @@ void GuitarHeroApp::updatePreRoll(AppContext& context) {
   Serial.print(F(", system_sync_offset_ms="));
   Serial.print(GuitarHeroTiming::globalSyncOffsetMs);
   Serial.print(F(", effective_chart_origin_offset_ms="));
-  Serial.print(GuitarHeroTiming::chartOriginOffsetMs);
+  Serial.print(song.timing.effectiveOriginOffsetMs());
   Serial.print(F(", global_scale="));
   Serial.print(GuitarHeroTiming::globalScaleNumerator);
   Serial.print(F("/"));

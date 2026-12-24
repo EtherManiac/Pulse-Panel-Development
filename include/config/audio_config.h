@@ -28,6 +28,7 @@ constexpr char guitarHeroIntroTrack[] = "9000.mp3";
 constexpr char guitarHeroTakeMeOutTrack[] = "8700.mp3";
 constexpr char guitarHeroFreeBirdTrack[] = "8701.mp3";
 constexpr char guitarHeroEverlongTrack[] = "8702.mp3";
+constexpr char guitarHeroMiseryBusinessTrack[] = "8703.mp3";
 constexpr char guitarHeroConfirmTrack[] = "8500.mp3";
 constexpr char guitarHeroFailureTrack[] = "8501.mp3";
 constexpr char guitarHeroVictoryTrack[] = "8502.mp3";
@@ -35,6 +36,7 @@ constexpr char guitarHeroRatingTrack[] = "8503.mp3";
 constexpr char guitarHeroTakeMeOutPreviewTrack[] = "8600.mp3";
 constexpr char guitarHeroFreeBirdPreviewTrack[] = "8601.mp3";
 constexpr char guitarHeroEverlongPreviewTrack[] = "8602.mp3";
+constexpr char guitarHeroMiseryBusinessPreviewTrack[] = "8603.mp3";
 constexpr char fireworksEventTrack[] = "9005.mp3";
 // App 3 Event Only allocation: 7000-7049.
 constexpr char eventRandomizeOnCue[] = "7000.mp3";

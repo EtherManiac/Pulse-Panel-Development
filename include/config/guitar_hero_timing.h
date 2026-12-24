@@ -13,8 +13,15 @@ struct GuitarHeroTiming {
   static constexpr int16_t chartOriginOffsetMs =
       audioStartLatencyMs + globalSyncOffsetMs;
 
-  // Optional final field in a song descriptor, in the same 1/10000 units.
+  // Increase to make Everlong arrive later at the targets. Zero removes the delay.
+  static constexpr int16_t everlongDelayMs = 25;
+
   uint16_t songScaleNumerator = scaleDenominator;
+  int16_t songDelayMs = 0;
+
+  constexpr int effectiveOriginOffsetMs() const {
+    return chartOriginOffsetMs + songDelayMs;
+  }
 
   // Divide signed absolute elapsed time by both scales in one operation.
   // Even INT32_MIN * 10000 * 10000 fits in int64_t. Round once, symmetrically

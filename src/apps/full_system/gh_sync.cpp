@@ -136,7 +136,7 @@ bool GhSync::begin(uint16_t track, GuitarHeroTiming timing) {
        session_, track, GuitarHeroTiming::globalScaleNumerator,
        GuitarHeroTiming::scaleDenominator, timing_.songScaleNumerator,
        GuitarHeroTiming::scaleDenominator, GuitarHeroTiming::audioStartLatencyMs,
-       GuitarHeroTiming::globalSyncOffsetMs, GuitarHeroTiming::chartOriginOffsetMs,
+       GuitarHeroTiming::globalSyncOffsetMs, timing_.effectiveOriginOffsetMs(),
        GuitarHeroStage1::preRollMs);
   line("GH_SYNC_META,%u,rms=AC_counts,confidence=0..1,phase=NA,beat_count=onset_windows,grid=1/8,decimation=1", session_);
   return true;
