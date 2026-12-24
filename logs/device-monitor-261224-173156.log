@@ -1,0 +1,80 @@
+Initializing VS1053...
+VS1053 ready
+Initializing SD card...
+SD card ready
+Audio hardware ready
+Commands: t = A0/A2 9008 test, c = cancel, e = A0 EQ test + trace, x/off = stop, r = restart, gh dev on/off/status, a0 diag on/off/reset/status, a0 env trace on/off/status, a0 eq on/off/status, a0 eq trace on/off/status.
+Starting app 1/5: Playlist + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Playlist visual: Spectral Refraction
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+A0_ACQ_STOP
+Switching to app 2/5: Equalizer + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+A0_ACQ_STOP
+Switching to app 3/5: Event Only
+Event Mode: Tetris idle home ready; Fireworks selected; randomization off
+Event selected: Disco Party
+Event started: Disco Party (audio ok)
+Event complete
+Event started: Disco Party (audio ok)
+Event complete
+Event started: Disco Party (audio ok)
+Event complete
+Event selected: Rocket Launch
+Event randomization on
+Event randomization off
+Event started: Rocket Launch (audio ok)
+Event complete
+Event selected: Disco Party
+Event started: Disco Party (audio ok)
+Event randomization on
+Event started: Black Hole (audio ok)
+Active event retrigger ignored
+Event complete
+Event started: Glitch (audio ok)
+Event complete
+Event started: Pinball (audio ok)
+Event complete
+Event started: Jackpot (audio ok)
+Event complete
+Event started: Ripple (interactive drops)
+Event complete
+Event started: Supernova (audio ok)
+Event complete
+Event started: Fireworks (audio ok)
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Silent overlay firework spawned
+Active event retrigger ignored
+Silent overlay firework spawned
+Silent overlay firework spawned
+Active event retrigger ignored
+Silent overlay firework spawned
+Active event retrigger ignored
+Event complete
+Event started: Thunderstorm (audio ok)
+Active event retrigger ignored
+Event complete
+Event started: Rocket Launch (audio ok)
+Event complete
+Event started: Disco Party (audio ok)
+Event complete
+Event started: Jackpot (audio ok)
+Event complete
+Event started: Thunderstorm (audio ok)
+Active event retrigger ignored
+Active event retrigger ignored
+Active event retrigger ignored
+Active event retrigger ignored
+Active event retrigger ignored
+Event selection ignored while randomized
+Event started: Disco Party (audio ok)
+Event complete
+Event started: Glitch (audio ok)
+Event complete

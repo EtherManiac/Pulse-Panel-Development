@@ -103,10 +103,11 @@ class EventOnlyApp final : public App {
 
  private:
   static constexpr uint32_t idleReturnDelayMs = 30000;
-  static constexpr uint8_t eventCount = 8;
+  static constexpr uint8_t eventCount = 10;
   enum class EventId : uint8_t {
     Fireworks = 0, Thunderstorm = 1, BlackHole = 2, Supernova = 3,
-    Jackpot = 4, Glitch = 5, Pinball = 6, Ripple = 7, None = 255
+    Jackpot = 4, Glitch = 5, Pinball = 6, Ripple = 7,
+    RocketLaunch = 8, DiscoParty = 9, None = 255
   };
   struct EventDescriptor {
     EventId id;

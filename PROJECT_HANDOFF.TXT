@@ -42,8 +42,11 @@ Optional boot sequence
   before Playlist starts. Returning to Playlist skips the boot sequence.
 
 App 3 - Event Only
-  Tetris-style idle/home display. Event starts the Fireworks Show using 9005.
-  Additional Event presses can spawn more fireworks while the show is active.
+  Ten events. Entry selects Fireworks with randomization off. Previous and
+  Next wrap through manual selections. Pause/Play toggles shuffle. These
+  controls cancel a running event. Event starts the selected or shuffled
+  show. Fireworks, Pinball and Ripple accept additional Event presses.
+  The Tetris idle display returns 30 seconds after a show ends.
   The archived 20-event catalogue remains in event_pattern.* but is not the
   active Event Only pool.
   Mode advances to App 4.
@@ -98,8 +101,19 @@ App 3 Event Only audio allocation: 7000-7049. IDs 7000-7001 are
 randomization toggle callouts; 7002-7009 are spare system cues; 7010-7029
 are event-name announcements; and 7030-7049 are event soundtracks. 7030 is
 reserved for a possible future Fireworks relocation and is not currently
-used. The initial App 3 files are 7000, 7001, 7010, 7011, existing 9005,
-and 7031.
+used. The menu order and SD assignments are below.
+
+  Slot   Event           Announcement   Effect audio
+    1    Fireworks           7010          9005
+    2    Thunderstorm        7011          7031
+    3    Black Hole          7012          7032
+    4    Supernova           7013          7033
+    5    Jackpot             7015          7035
+    6    Glitch              7018          7038
+    7    Pinball             7020          7040
+    8    Ripple              7021          7041-7045 (one per bar)
+    9    Rocket Launch       7026          7046 (12 seconds)
+   10    Disco Party         7027          7047 (13 seconds)
 
 Important assignments:
   9000  Guitar Hero startup lights
@@ -146,10 +160,11 @@ Overlay catalogue:
   OverlayEventPatternSelector uses weighted history, recent-event exclusion,
   and a short retrigger dead time. Each owning app has its own selector state.
 
-Event Only currently uses:
-  src/patterns/fireworks_event.*
-  Audio 9005. The main show and additional corner/top/bottom fireworks are
-  synchronized to the same event-mode audio behavior.
+EventOnlyApp::eventAt in src/apps/runtime_apps.cpp pairs the announcements,
+soundtracks and renderers. Rocket Launch and Disco Party use the shared
+timed-event clock in src/patterns/launch_disco_events.cpp. They render
+directly from elapsed time since effect playback started. Disco Party
+stays dark for the last 220 ms of audio. Only MP3s are needed on the SD card.
 
 PLAYLIST ARCHITECTURE
 ---------------------

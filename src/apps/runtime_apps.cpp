@@ -14,6 +14,7 @@
 #include "patterns/everlong_easy_5lane_chart.h"
 #include "patterns/free_bird_easy_5lane_chart.h"
 #include "patterns/killer_queen_easy_5lane_chart.h"
+#include "patterns/launch_disco_events.h"
 #include "patterns/misery_business_easy_5lane_chart.h"
 
 namespace {
@@ -574,6 +575,10 @@ const EventOnlyApp::EventDescriptor& EventOnlyApp::eventAt(uint8_t index) {
        AudioConfig::pinballEventTrack, AudioConfig::pinballVolumeOffsetUnits, nullptr},
       {EventId::Ripple, "Ripple", AudioConfig::rippleAnnouncementCue,
        nullptr, AudioConfig::rippleVolumeOffsetUnits, nullptr},
+      {EventId::RocketLaunch, "Rocket Launch", AudioConfig::rocketLaunchAnnouncementCue,
+       AudioConfig::rocketLaunchEventTrack, 0, LaunchDiscoEvents::rocketLaunch},
+      {EventId::DiscoParty, "Disco Party", AudioConfig::discoPartyAnnouncementCue,
+       AudioConfig::discoPartyEventTrack, 0, LaunchDiscoEvents::discoParty},
   };
   return events[index < eventCount ? index : 0];
 }

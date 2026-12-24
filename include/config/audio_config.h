@@ -59,6 +59,10 @@ constexpr char pinballEventTrack[] = "7040.mp3";  // 10.520 s reference edit
 constexpr char rippleAnnouncementCue[] = "7021.mp3";
 constexpr char rippleSamples[][9] = {
     "7041.mp3", "7042.mp3", "7043.mp3", "7044.mp3", "7045.mp3"};
+constexpr char rocketLaunchAnnouncementCue[] = "7026.mp3";
+constexpr char rocketLaunchEventTrack[] = "7046.mp3";
+constexpr char discoPartyAnnouncementCue[] = "7027.mp3";
+constexpr char discoPartyEventTrack[] = "7047.mp3";
 // Soundtrack-only offsets in VS1053 attenuation units (negative boosts).
 constexpr int8_t blackHoleVolumeOffsetUnits = 0;
 constexpr int8_t supernovaVolumeOffsetUnits = 0;
