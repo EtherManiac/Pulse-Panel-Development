@@ -13,6 +13,7 @@
 #include "patterns/cosmic_events.h"
 #include "patterns/everlong_easy_5lane_chart.h"
 #include "patterns/free_bird_easy_5lane_chart.h"
+#include "patterns/killer_queen_easy_5lane_chart.h"
 #include "patterns/misery_business_easy_5lane_chart.h"
 
 namespace {
@@ -29,6 +30,7 @@ constexpr CRGB guitarHeroMenuColors[] = {
     CRGB(255, 70, 0),    // Free Bird
     CRGB(0, 230, 80),    // Everlong
     CRGB(255, 0, 135),   // Misery Business
+    CRGB(255, 220, 0),   // Killer Queen
 };
 
 void stopCommon(AppContext& context) {
@@ -927,6 +929,12 @@ const GuitarHeroApp::SongDescriptor& GuitarHeroApp::songAt(uint8_t index) {
        MiseryBusinessEasy5Lane::kLastReleaseMs,
        static_cast<uint16_t>(MiseryBusinessEasy5Lane::kNoteCount),
        MiseryBusinessEasy5Lane::kNotes, MiseryBusinessEasy5Lane::kPhraseCount},
+      {"Killer Queen", "Queen", AudioConfig::guitarHeroKillerQueenTrack,
+       AudioConfig::guitarHeroKillerQueenPreviewTrack, 8704, 8604,
+       KillerQueenEasy5Lane::kAudioDurationMs,
+       KillerQueenEasy5Lane::kLastReleaseMs,
+       static_cast<uint16_t>(KillerQueenEasy5Lane::kNoteCount),
+       KillerQueenEasy5Lane::kNotes, KillerQueenEasy5Lane::kPhraseCount},
   };
   return catalog[index < songCount ? index : 0];
 }
@@ -1000,6 +1008,22 @@ const GuitarHeroApp::StarPowerPhrase& GuitarHeroApp::phraseAt(
   static_assert(sizeof(miseryBusinessPhrases) / sizeof(miseryBusinessPhrases[0]) ==
                     MiseryBusinessEasy5Lane::kPhraseCount,
                 "Check Misery Business Star Power phrase count");
+  // KillerQueen_StarPower.csv uses inclusive indices and exclusive end times.
+  static const StarPowerPhrase killerQueenPhrases[] = {
+      {31, 39, 21326, 25561},
+      {88, 92, 59156, 61193},
+      {136, 145, 84940, 89789},
+      {195, 200, 117406, 121714},
+      {237, 242, 141970, 145228},
+      {262, 268, 160516, 166672},
+  };
+  static_assert(sizeof(killerQueenPhrases) / sizeof(killerQueenPhrases[0]) ==
+                    KillerQueenEasy5Lane::kPhraseCount,
+                "Check Killer Queen Star Power phrase count");
+  if (songIndex == 4) {
+    return killerQueenPhrases[phraseIndex < KillerQueenEasy5Lane::kPhraseCount
+                                  ? phraseIndex : 0];
+  }
   if (songIndex == 3) {
     return miseryBusinessPhrases[phraseIndex < MiseryBusinessEasy5Lane::kPhraseCount
                                      ? phraseIndex : 0];

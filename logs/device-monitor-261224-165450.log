@@ -1,0 +1,40 @@
+Initializing VS1053...
+VS1053 ready
+Initializing SD card...
+SD card ready
+Audio hardware ready
+Commands: t = A0/A2 9008 test, c = cancel, e = A0 EQ test + trace, x/off = stop, r = restart, gh dev on/off/status, a0 diag on/off/reset/status, a0 env trace on/off/status, a0 eq on/off/status, a0 eq trace on/off/status.
+Starting app 1/5: Playlist + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+Playlist visual: Shifting Dunes
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+EQ_TEMPO,elapsed_ms=5000,bpm=0.00,confidence=0.41,source=FALLBACK,step_ms=62.50,display=0.70
+A0_ACQ_STOP
+Switching to app 2/5: Equalizer + Event
+A0_ACQ_INIT,OK,target_hz,4000,window_ms,20,native_bits,12,native_full_scale,4095,adc_alignment,right,reference,avcc0_avss0,sample_hold_states,24,channels,9,0,1
+EQ_BLEND,elapsed_ms=0,previous=BALANCED,new=BALANCED,A0_weight=0.50,A2_weight=0.50,A0_score=0.00,A2_score=0.00,reason=NEW_TRACK
+EQ_MIX,elapsed_ms=0,A0=50%,A2=50%
+A0_ACQ_STOP
+Switching to app 3/5: Event Only
+Event Mode: Tetris idle home ready; Fireworks selected; randomization off
+Switching to app 4/5: Guitar Hero
+Guitar Hero preview started: 8600.mp3 (Take Me Out)
+Guitar Hero app started; song menu ready.
+Guitar Hero preview started: 8601.mp3 (Free Bird)
+Guitar Hero preview started: 8602.mp3 (Everlong)
+Guitar Hero preview started: 8603.mp3 (Misery Business)
+Guitar Hero preview started: 8604.mp3 (Killer Queen)
+Guitar Hero song confirmed; confirmation cue started.
+Guitar Hero startup cue and target reveal started.
+Guitar Hero startup track complete
+Guitar Hero Killer Queen visual pre-roll started.
+Guitar Hero playback started: song=Killer Queen, full_track_id=8704, chart_count=290, timing_request_ms=32708, chart_origin_ms=32853, audio_offset_ms=0, system_sync_offset_ms=145, effective_chart_origin_offset_ms=145, global_scale=9982/10000, song_scale=10000/10000
+Guitar Hero Star Power activated at chart_ms=145333
+Guitar Hero Star Power expired.
+Guitar Hero victory: full chart completed.
+Guitar Hero result: score=26000, successes=249, misses=41, extras=11, accuracy=249/290, stars=4, max_streak=27
+Guitar Hero preview started: 8604.mp3 (Killer Queen)
+A0 diagnostics require Equalizer mode (App 2).
+A0 diagnostics require Equalizer mode (App 2).
+A0 diagnostics require Equalizer mode (App 2).

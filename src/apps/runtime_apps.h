@@ -185,7 +185,7 @@ class GuitarHeroApp final : public App {
   static constexpr uint32_t targetRowDelayMs = 1000;
   static constexpr uint32_t targetLightStepMs = 75;
   static constexpr uint32_t targetRowSequenceMs = 375;
-  static constexpr uint8_t songCount = 4;
+  static constexpr uint8_t songCount = 5;
   static constexpr uint8_t maxStarPowerPhrases = 19;
   static constexpr uint32_t menuPreviewDelayMs = 350;
   static constexpr uint32_t menuPreviewTimeoutMs = 20000;
